@@ -582,8 +582,12 @@ fn report_corpus() {
     let raw = dir.join("data/raw/corpus");
     std::fs::create_dir_all(&raw).unwrap();
     feeds(&dir.join("data"));
+    // Twenty hours ending at the last full hour, but always starting before the last UTC
+    // midnight: a day must have closed, or the index has no days to list (late in a UTC day
+    // the twenty hours would all fall on the open day).
     let now = now_micros();
-    let end = now - now % HOUR - HOUR;
+    let midnight = now - now % (24 * HOUR);
+    let end = (now - now % HOUR - HOUR).min(midnight + 19 * HOUR);
     let mut writer = JsonlWriter::new(raw.clone(), Source::Listen, SegmentLength::M5);
     for mut event in records(end, 20) {
         let at = crate::summary::Builder::time_of(&event).max(event.ts());
