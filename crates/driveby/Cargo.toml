@@ -20,6 +20,9 @@ driveby-record.workspace = true
 flate2.workspace = true
 jiff.workspace = true
 maxminddb.workspace = true
+regex.workspace = true
+aho-corasick.workspace = true
+serde-saphyr.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "rand"] }

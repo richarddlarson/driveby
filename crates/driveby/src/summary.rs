@@ -17,7 +17,9 @@ use driveby_record::{Event, Micros, ReadCounts};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use crate::feeds::agents::Family;
 use crate::feeds::tables::{Enrichment, Tables};
+use crate::rules::{Pack, classify};
 use crate::sketch::{self, Hll, Series, Table};
 use crate::{analyze, rawdir};
 
@@ -35,10 +37,14 @@ pub const SOURCE_PORTS: usize = 64;
 pub const SERIES_KEYS: usize = 20;
 /// Samples per category, each from a different source.
 pub const SAMPLES: usize = 20;
+/// New keys listed per dimension in a rollup.
+pub const NOVELTY_KEYS: usize = 1_000;
+/// Samples per rule (`rule:<id>`), each from a different source.
+pub const RULE_SAMPLES: usize = 5;
+/// User agents whose family a builder remembers.
+const FAMILIES: usize = 65_536;
 /// A sample's payload is cut to this many bytes.
 pub const SAMPLE_BYTES: usize = 16 << 10;
-/// The category of every record until the rule pack classifies them (R-014).
-pub const UNCLASSIFIED: &str = "unclassified";
 /// TCP flows followed per segment to find SYN-only scans; more are counted, not followed.
 pub const MAX_FLOWS: usize = 200_000;
 
@@ -289,8 +295,11 @@ pub struct Summary {
     pub sources: Vec<SourceRow>,
     /// Example records, by category.
     pub samples: BTreeMap<String, Vec<Sample>>,
-    /// Keys first seen on this sensor (R-014).
+    /// Keys first seen on this sensor, by dimension (R-014).
     pub novelty: BTreeMap<String, Vec<String>>,
+    /// Keys much busier than the same hour of the four weeks before (hours and longer, R-014).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bursts: Vec<crate::novelty::Burst>,
     /// The sensors' health.
     pub health: Health,
 }
@@ -401,12 +410,21 @@ pub fn payload_key(bytes: &[u8]) -> String {
     rawdir::hex(digest.get(..16).unwrap_or_default())
 }
 
+/// How many samples a key keeps: [`SAMPLES`] per category, [`RULE_SAMPLES`] per rule.
+fn sample_limit(key: &str) -> usize {
+    if key.starts_with("rule:") {
+        RULE_SAMPLES
+    } else {
+        SAMPLES
+    }
+}
+
 /// Keeps the lowest-ranked samples, at most one per source.
-fn choose_samples(samples: &mut Vec<Sample>) {
+fn choose_samples(key: &str, samples: &mut Vec<Sample>) {
     samples.sort_by_key(|s| s.rank);
     let mut seen = BTreeSet::new();
     samples.retain(|s| seen.insert(s.source));
-    samples.truncate(SAMPLES);
+    samples.truncate(sample_limit(key));
 }
 
 /// A TCP flow seen in the packets: was there a SYN, and did the source send anything after it?
@@ -428,6 +446,8 @@ pub struct Builder {
     flows_unfollowed: u64,
     tables: Option<Arc<Tables>>,
     enriched: HashMap<IpAddr, Arc<Enrichment>>,
+    rules: Arc<Pack>,
+    families: HashMap<String, Option<Family>>,
 }
 
 impl Builder {
@@ -435,7 +455,7 @@ impl Builder {
     pub fn new(meta: Meta, step: Micros) -> Builder {
         let steps =
             usize::try_from(meta.end.saturating_sub(meta.start).div_ceil(step.max(1))).unwrap_or(0);
-        let series = ["transport", "port", "protocol"]
+        let series = ["transport", "port", "protocol", "category"]
             .into_iter()
             .map(|name| (name.to_owned(), Series::new(meta.start, step, steps)))
             .collect();
@@ -456,6 +476,7 @@ impl Builder {
                 sources: Vec::new(),
                 samples: BTreeMap::new(),
                 novelty: BTreeMap::new(),
+                bursts: Vec::new(),
                 health: Health::default(),
             },
             sources: HashMap::new(),
@@ -463,7 +484,30 @@ impl Builder {
             flows_unfollowed: 0,
             tables: None,
             enriched: HashMap::new(),
+            rules: Arc::new(Pack::default()),
+            families: HashMap::new(),
         }
+    }
+
+    /// Classifies records with `pack` (R-014), recording its version in the meta.
+    #[must_use]
+    pub fn with_rules(mut self, pack: Arc<Pack>) -> Builder {
+        self.summary.meta.rules_version = Some(pack.version.clone());
+        self.rules = pack;
+        self
+    }
+
+    /// The family a user agent claims, remembered for the builder's life.
+    fn family(&mut self, agent: &str) -> Option<Family> {
+        let tables = self.tables.as_ref()?;
+        if let Some(f) = self.families.get(agent) {
+            return f.clone();
+        }
+        let f = tables.agent_family(agent);
+        if self.families.len() < FAMILIES {
+            self.families.insert(agent.to_owned(), f.clone());
+        }
+        f
     }
 
     /// Enriches sources with `tables` (R-013), recording the feeds' versions in the meta.
@@ -563,8 +607,17 @@ impl Builder {
         }
     }
 
-    /// Counts what the parsers found in a record.
-    fn analysis(&mut self, a: analyze::Analysis, at: Micros, len: u64, source: u64) {
+    /// Counts what the parsers found in a record and classifies it (R-014); the sample keys it
+    /// belongs under: its category and `rule:<id>` for each rule it matched.
+    fn analysis(
+        &mut self,
+        a: analyze::Analysis,
+        src: IpAddr,
+        payload: &[u8],
+        at: Micros,
+        len: u64,
+    ) -> Vec<String> {
+        let source = sketch::address_hash(src);
         self.dimension("protocol", &a.protocol, at, len, source);
         if let Some(s) = self.summary.series.get_mut("protocol") {
             s.add(&a.protocol, at, 1);
@@ -572,6 +625,54 @@ impl Builder {
         for (dimension, key) in a.keys {
             self.dimension(dimension, &key, at, len, source);
         }
+        let identity = self.enrichment(src.to_canonical());
+        let family = a
+            .fields
+            .user_agent
+            .as_deref()
+            .and_then(|agent| self.family(agent));
+        if let Some(f) = &family {
+            self.dimension("ua_family", &f.key(), at, len, source);
+        }
+        let rules = Arc::clone(&self.rules);
+        let tables = self.tables.clone();
+        let verdict = classify::classify(
+            &rules,
+            tables.as_deref(),
+            identity.as_deref(),
+            family.as_ref(),
+            &a.fields,
+            payload,
+        );
+        let category = verdict.category().name();
+        self.dimension("category", category, at, len, source);
+        // What `driveby rules coverage` lists: the payloads and ports nothing recognized.
+        if verdict.category() == crate::rules::engine::Category::Unknown {
+            let port = format!("{}/{}", a.fields.transport, a.fields.port);
+            self.dimension("unknown_port", &port, at, len, source);
+            self.dimension("unknown_payload", &payload_key(payload), at, len, source);
+        }
+        if let Some(s) = self.summary.series.get_mut("category") {
+            s.add(category, at, 1);
+        }
+        let mut keys = vec![category.to_owned()];
+        for rule in &verdict.rules {
+            self.dimension("rule", &rule.id, at, len, source);
+            for tag in &rule.tags {
+                self.dimension("tag", tag, at, len, source);
+            }
+            keys.push(format!("rule:{}", rule.id));
+        }
+        for (dimension, list) in [
+            ("cve", &verdict.cves),
+            ("kev", &verdict.kev),
+            ("nuclei", &verdict.nuclei),
+        ] {
+            for key in list {
+                self.dimension(dimension, key, at, len, source);
+            }
+        }
+        keys
     }
 
     /// Counts one captured packet (the caller keeps only those in the period): SYN fingerprints
@@ -643,7 +744,7 @@ impl Builder {
         }
     }
 
-    fn sample(&mut self, rank: u64, source: IpAddr, event: &Event) {
+    fn sample(&mut self, rank: u64, source: IpAddr, event: &Event, keys: &[String]) {
         let mut event = event.clone();
         let mut cut = false;
         let payload = match &mut event {
@@ -657,20 +758,19 @@ impl Builder {
             bytes.truncate(SAMPLE_BYTES);
             cut = true;
         }
-        let samples = self
-            .summary
-            .samples
-            .entry(UNCLASSIFIED.to_owned())
-            .or_default();
-        samples.push(Sample {
+        let sample = Sample {
             rank,
             source: source.to_canonical(),
             cut,
             event,
-        });
-        // Keep the list short while building.
-        if samples.len() > SAMPLES * 4 {
-            choose_samples(samples);
+        };
+        for key in keys {
+            let samples = self.summary.samples.entry(key.clone()).or_default();
+            samples.push(sample.clone());
+            // Keep the list short while building.
+            if samples.len() > sample_limit(key) * 4 {
+                choose_samples(key, samples);
+            }
         }
     }
 
@@ -687,15 +787,15 @@ impl Builder {
                 if let Some(sni) = c.tls.as_ref().and_then(|t| t.sni.as_deref()) {
                     self.dimension("sni", sni, at, c.rx_len, source);
                 }
-                self.analysis(analyze::conn(c), at, c.rx_len, source);
+                let keys = self.analysis(analyze::conn(c), c.src, &c.rx.0, at, c.rx_len);
                 let r = rank(&[&c.id.0]);
-                self.sample(r, c.src, event);
+                self.sample(r, c.src, event, &keys);
             }
             Event::Dgram(d) => {
                 self.summary.totals.datagrams += 1;
                 let port = format!("udp/{}", d.dport);
                 self.traffic(d.src, &port, "udp", at, &d.data.0, d.len);
-                self.analysis(analyze::dgram(d), at, d.len, sketch::address_hash(d.src));
+                let keys = self.analysis(analyze::dgram(d), d.src, &d.data.0, at, d.len);
                 let src = d.src.to_canonical().to_string();
                 let r = rank(&[
                     &d.ts.to_be_bytes(),
@@ -703,7 +803,7 @@ impl Builder {
                     src.as_bytes(),
                     &d.sport.to_be_bytes(),
                 ]);
-                self.sample(r, d.src, event);
+                self.sample(r, d.src, event, &keys);
             }
             Event::Sensor(s) => match s.kind {
                 driveby_record::event::SensorKind::Start => self.summary.health.starts += 1,
@@ -773,8 +873,8 @@ fn bound(summary: &mut Summary, keys: usize) {
             .then_with(|| a.address.cmp(&b.address))
     });
     summary.sources.truncate(TOP_SOURCES);
-    for samples in summary.samples.values_mut() {
-        choose_samples(samples);
+    for (key, samples) in &mut summary.samples {
+        choose_samples(key, samples);
     }
 }
 
@@ -833,17 +933,14 @@ pub fn merge(meta: Meta, step: Micros, parts: &[Summary], now: Micros) -> Summar
         for (category, samples) in &part.samples {
             let ours = r.samples.entry(category.clone()).or_default();
             ours.extend(samples.iter().cloned());
-            choose_samples(ours);
+            choose_samples(category, ours);
         }
-        for (key, firsts) in &part.novelty {
-            r.novelty
-                .entry(key.clone())
-                .or_default()
-                .extend(firsts.iter().cloned());
-        }
+        crate::novelty::merge_novelty(&mut r.novelty, &part.novelty, NOVELTY_KEYS);
+        r.bursts.extend(part.bursts.iter().cloned());
         r.health.merge(&part.health);
     }
     rollup.sources = sources.into_values().collect();
+    rollup.bursts.truncate(crate::novelty::MAX_BURSTS);
     rollup.meta.built = now;
     bound(&mut rollup, ROLLUP_KEYS);
     rollup
@@ -1075,9 +1172,45 @@ pub(crate) mod tests {
         assert_eq!(s.series["transport"].keys["udp"], [0, 0, 0, 0, 1]);
         assert_eq!(s.sources[0].address.to_string(), "203.0.113.9");
         assert_eq!(s.sources[0].ports.len(), 2);
-        let samples = &s.samples[UNCLASSIFIED];
+        // Without rules, records are unknown, or scan-only without a payload.
+        let samples = &s.samples["unknown"];
         assert_eq!(samples.len(), 3, "one per source");
         assert!(samples.iter().any(|x| x.cut));
+        assert_eq!(s.samples["scan-only"].len(), 1);
+        assert_eq!(s.dimensions["category"].get("unknown").unwrap().count, 3);
+        assert_eq!(s.series["category"].keys["scan-only"], [0, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn records_are_classified_by_the_rules() {
+        let pack = Arc::new(crate::rules::built_in().unwrap());
+        let mut b =
+            Builder::new(meta(Kind::Segment, T0, T0 + 5 * MIN), MIN).with_rules(Arc::clone(&pack));
+        let exploit = b"GET /vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php HTTP/1.1\r\n\r\n";
+        for (id, src, at) in [
+            (1, "203.0.113.9", T0),
+            (2, "203.0.113.10", T0 + 1),
+            (3, "203.0.113.9", T0 + 2),
+        ] {
+            b.add(&conn(id, src, 80, at, exploit));
+        }
+        b.add(&conn(9, "192.0.2.1", 80, T0, b"GET / HTTP/1.1\r\n\r\n"));
+        let s = b.finish(T0 + 10 * MIN);
+        assert_eq!(s.meta.rules_version.as_deref(), Some(pack.version.as_str()));
+        assert_eq!(s.dimensions["category"].get("exploit").unwrap().count, 3);
+        assert_eq!(s.dimensions["category"].get("recon").unwrap().count, 1);
+        assert_eq!(
+            s.dimensions["rule"]
+                .get("exploit.phpunit-eval-stdin")
+                .unwrap()
+                .count,
+            3
+        );
+        assert_eq!(s.dimensions["cve"].get("CVE-2017-9841").unwrap().count, 3);
+        assert_eq!(s.samples["exploit"].len(), 2, "one per source");
+        assert_eq!(s.samples["rule:exploit.phpunit-eval-stdin"].len(), 2);
+        assert_eq!(s.samples["rule:recon.http-probe"].len(), 1);
+        assert!(!s.samples.contains_key("unknown"));
     }
 
     #[test]
@@ -1096,7 +1229,7 @@ pub(crate) mod tests {
         assert_eq!(hour.dimensions["port"].get("tcp/22").unwrap().count, 2);
         assert_eq!(hour.series["transport"].keys["tcp"][..3], [1, 2, 0]);
         assert_eq!(hour.sources[0].count, 2);
-        assert_eq!(hour.samples[UNCLASSIFIED].len(), 2);
+        assert_eq!(hour.samples["unknown"].len(), 2);
 
         let dir = std::env::temp_dir().join(format!("driveby-summary-{}", std::process::id()));
         let path = dir.join("a/b/hour.json.zst");

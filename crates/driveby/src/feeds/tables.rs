@@ -2,14 +2,16 @@
 //! network, provider, crawler, Tor exit, list memberships) and what a SYN's OS probably is. Every
 //! lookup is local; looking an address up tells nobody anything.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 use std::path::Path;
 
 use driveby_config::file::FeedsConfig;
 use driveby_parse::feed::{self, AsnRange, Net, Nets, P0fSignature, Syn};
+use driveby_parse::nuclei;
 use serde::{Deserialize, Serialize};
 
+use super::agents::{Agents, AiAgents, Crawlers, Family, Uap};
 use super::catalog::{self, Feed, Format, Use};
 use super::store;
 
@@ -165,6 +167,9 @@ pub struct Tables {
     iptoasn: Option<AsnTable>,
     nets: Vec<(String, Use, NetTable)>,
     p0f: Vec<P0fSignature>,
+    kev: HashSet<String>,
+    nuclei: HashMap<String, Vec<nuclei::Entry>>,
+    agents: Agents,
 }
 
 /// Whether a feed's file could be read, and how many entries it had.
@@ -195,6 +200,10 @@ pub fn check(format: Format, data: &[u8]) -> Result<usize, String> {
         Format::Kev => feed::kev(data).map_err(e)?.0.len(),
         Format::P0f => feed::p0f(data).map_err(e)?.0.len(),
         Format::Oui => feed::oui(data).map_err(e)?.0.len(),
+        Format::NucleiTarGz => nuclei::read_index(data).map_err(e)?.0.len(),
+        Format::Uap => Uap::new(data)?.1,
+        Format::CrawlerAgents => Crawlers::new(data)?.1,
+        Format::AiRobots => AiAgents::new(data)?.1,
         _ => nets(format, data)?.entries.len(),
     })
 }
@@ -208,6 +217,7 @@ fn nets(format: Format, data: &[u8]) -> Result<Nets, String> {
         Format::OracleJson => feed::oracle_json(data),
         Format::FastlyJson => feed::fastly_json(data),
         Format::SpamhausJson => feed::spamhaus_json(data),
+        Format::ScannersTarGz => feed::labeled_list(data),
         _ => return Err("not a network list".to_owned()),
     };
     nets.map_err(|e| e.to_string())
@@ -244,7 +254,7 @@ impl Tables {
         tables
     }
 
-    fn add(&mut self, f: &Feed, data: Vec<u8>) -> Result<(), String> {
+    pub(crate) fn add(&mut self, f: &Feed, data: Vec<u8>) -> Result<(), String> {
         match f.format {
             Format::CityMmdbGz | Format::AsnMmdbGz => {
                 check(f.format, &data)?;
@@ -257,9 +267,26 @@ impl Tables {
             }
             Format::IptoasnGz => self.iptoasn = Some(AsnTable::new(&data)?),
             Format::P0f => self.p0f = feed::p0f(&data).map_err(|e| e.to_string())?.0,
-            // Checked, but nothing reads them yet: the rules map CVEs (R-014), and LAN context
-            // reads MAC addresses (later).
-            Format::Kev | Format::Oui => {
+            Format::Kev => {
+                self.kev = feed::kev(&data)
+                    .map_err(|e| e.to_string())?
+                    .0
+                    .into_iter()
+                    .collect();
+            }
+            Format::NucleiTarGz => {
+                let (entries, _) = nuclei::read_index(&data).map_err(|e| e.to_string())?;
+                let mut index: HashMap<String, Vec<nuclei::Entry>> = HashMap::new();
+                for e in entries {
+                    index.entry(e.path.clone()).or_default().push(e);
+                }
+                self.nuclei = index;
+            }
+            Format::Uap => self.agents.uap = Some(Uap::new(&data)?.0),
+            Format::CrawlerAgents => self.agents.crawlers = Some(Crawlers::new(&data)?.0),
+            Format::AiRobots => self.agents.ai = Some(AiAgents::new(&data)?.0),
+            // Checked, but nothing reads it yet: LAN context reads MAC addresses (later).
+            Format::Oui => {
                 check(f.format, &data)?;
             }
             format => {
@@ -327,6 +354,7 @@ impl Tables {
             let kind = match use_ {
                 Use::Tor => "tor".to_owned(),
                 Use::Crawler(c) => format!("crawler:{}", own(c, name)),
+                Use::Scanner("") => format!("scanner:{}", clean(label)),
                 Use::Scanner(s) => format!("scanner:{}", own(s, name)),
                 Use::Cloud(c) => {
                     if e.cloud_region.is_none() && !label.is_empty() {
@@ -345,6 +373,21 @@ impl Tables {
             }
         }
         e
+    }
+
+    /// Whether a CVE is in CISA's catalog of known exploited vulnerabilities.
+    pub fn kev(&self, cve: &str) -> bool {
+        self.kev.contains(cve)
+    }
+
+    /// The Nuclei templates that request `path`.
+    pub fn nuclei(&self, path: &str) -> &[nuclei::Entry] {
+        self.nuclei.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    /// The family a user agent claims.
+    pub fn agent_family(&self, agent: &str) -> Option<Family> {
+        self.agents.family(agent)
     }
 
     /// p0f's guess for a SYN.

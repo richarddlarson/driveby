@@ -1,0 +1,70 @@
+# Misdirected traffic: meant for someone else, sent here by stale DNS, old peer lists, or a
+# mistyped address (spec 11 §6).
+
+- id: misdirected.http-named-host
+  title: A web request naming a site (not an address)
+  category: misdirected
+  severity: info
+  tags: [stale-dns]
+  when:
+    protocol: http
+    host_matches: '(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}\.?(?::\d{1,5})?$'
+  examples:
+    - payload: "GET /images/logo.png HTTP/1.1\r\nHost: www.example.org\r\n\r\n"
+    - payload: "GET /images/logo.png HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
+      matches: false
+
+- id: misdirected.tls-named-host
+  title: A TLS handshake naming a site
+  category: misdirected
+  severity: info
+  tags: [stale-dns]
+  when:
+    sni_matches: '(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$'
+  examples:
+    - payload_hex: '16 03 01 00 48 01 00 00 44 03 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 13 01 01 00 00 19 00 00 00 15 00 13 00 00 10 6d 61 69 6c 2e 65 78 61 6d 70 6c 65 2e 6f 72 67'
+      port: 443
+
+- id: misdirected.peer-to-peer
+  title: BitTorrent or DHT traffic for an old peer
+  category: misdirected
+  severity: info
+  tags: [p2p]
+  when:
+    any:
+      - payload_contains: ["\x13BitTorrent protocol"]
+      - transport: udp
+        payload_matches: '(?-u)^d1:[aqry]'
+  examples:
+    - payload: "\x13BitTorrent protocol\0\0\0\0\0\x10\0\x05"
+      port: 6881
+    - payload: "d1:ad2:id20:abcdefghij0123456789e1:q4:ping1:t2:aa1:y1:qe"
+      transport: udp
+      port: 6881
+
+- id: misdirected.mining-pool
+  title: A cryptocurrency miner looking for its pool
+  category: misdirected
+  severity: info
+  tags: [mining]
+  when:
+    payload_matches: '(?i)"method"\s*:\s*"(?:mining\.(?:subscribe|authorize|configure)|login|eth_submitLogin)"'
+  examples:
+    - payload: "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"login\",\"params\":{\"login\":\"4Abc\",\"pass\":\"x\",\"agent\":\"XMRig/6.21.0\"}}\n"
+      port: 3333
+    - payload: "{\"id\":1,\"method\":\"mining.subscribe\",\"params\":[]}\n"
+      port: 3333
+
+- id: misdirected.syslog
+  title: Syslog messages sent to the wrong collector
+  category: misdirected
+  severity: info
+  tags: [logging]
+  when:
+    transport: udp
+    port: 514
+    payload_matches: '^<\d{1,3}>'
+  examples:
+    - payload: "<34>Oct 11 22:14:15 router su: 'su root' failed"
+      transport: udp
+      port: 514

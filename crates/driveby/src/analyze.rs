@@ -17,23 +17,73 @@ pub struct Analysis {
     pub protocol: String,
     /// Keys for the other dimensions.
     pub keys: Keys,
+    /// The parsed fields the rules match (R-014).
+    pub fields: Fields,
+}
+
+/// The parsed fields of one record, for the rules (spec 11 §6). Every string is traffic data.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fields {
+    /// `tcp` or `udp`.
+    pub transport: &'static str,
+    /// The destination port (the original one, behind the catch-all).
+    pub port: u16,
+    /// The protocol key.
+    pub protocol: String,
+    /// The HTTP method.
+    pub method: Option<String>,
+    /// The HTTP path, without the query.
+    pub path: Option<String>,
+    /// The HTTP query.
+    pub query: Option<String>,
+    /// The HTTP `Host`.
+    pub host: Option<String>,
+    /// The HTTP `User-Agent`.
+    pub user_agent: Option<String>,
+    /// The HTTP headers, names lower case.
+    pub headers: Vec<(String, String)>,
+    /// The TLS server name.
+    pub sni: Option<String>,
+    /// JA4.
+    pub ja4: Option<String>,
+    /// The SSH client's software.
+    pub ssh_client: Option<String>,
+    /// HASSH.
+    pub hassh: Option<String>,
+    /// A user name sent (HTTP Basic).
+    pub username: Option<String>,
+    /// A password sent (HTTP Basic).
+    pub password: Option<String>,
 }
 
 /// The JA4 and server name of a `ClientHello`.
-fn hello(bytes: &[u8], keys: &mut Keys) -> Option<String> {
+fn hello(bytes: &[u8], keys: &mut Keys, fields: &mut Fields) -> Option<String> {
     let hello = tls::parse(bytes).ok()?;
-    keys.push(("ja4", hello.ja4()));
+    let ja4 = hello.ja4();
+    fields.ja4 = Some(ja4.clone());
+    keys.push(("ja4", ja4));
+    fields.sni.clone_from(&hello.sni);
     hello.sni
 }
 
 /// Keys from a payload whose protocol is `protocol`.
-fn payload(protocol: Protocol, bytes: &[u8], keys: &mut Keys) {
+fn payload(protocol: Protocol, bytes: &[u8], keys: &mut Keys, fields: &mut Fields) {
     match protocol {
         Protocol::Http | Protocol::HttpConnect | Protocol::Ssdp | Protocol::Rtsp => {
             if let Ok(r) = http::parse(bytes) {
                 keys.push(("http_method", r.method.clone()));
                 keys.push(("http_path", r.path.clone()));
                 keys.push(("http_headers", r.header_order.clone()));
+                fields.method = Some(r.method.clone());
+                fields.path = Some(r.path.clone());
+                fields.query.clone_from(&r.query);
+                fields.host.clone_from(&r.host);
+                fields.user_agent.clone_from(&r.user_agent);
+                fields.headers = r
+                    .headers
+                    .iter()
+                    .map(|(n, v)| (n.to_ascii_lowercase(), v.clone()))
+                    .collect();
                 if let Some(host) = r.host {
                     keys.push(("http_host", host));
                 }
@@ -41,6 +91,8 @@ fn payload(protocol: Protocol, bytes: &[u8], keys: &mut Keys) {
                     keys.push(("user_agent", agent));
                 }
                 if let Some(c) = r.basic {
+                    fields.username = Some(c.user.clone());
+                    fields.password = Some(c.password.clone());
                     keys.push(("username", c.user.clone()));
                     keys.push(("password", c.password.clone()));
                     keys.push(("credential", format!("{}:{}", c.user, c.password)));
@@ -49,9 +101,12 @@ fn payload(protocol: Protocol, bytes: &[u8], keys: &mut Keys) {
         }
         Protocol::Ssh => {
             if let Ok(c) = ssh::parse(bytes) {
+                fields.ssh_client = Some(c.software.clone());
                 keys.push(("ssh_client", c.software));
                 if let Some(k) = c.kexinit {
-                    keys.push(("hassh", k.hassh()));
+                    let hassh = k.hassh();
+                    fields.hassh = Some(hassh.clone());
+                    keys.push(("hassh", hassh));
                 }
             }
         }
@@ -82,17 +137,22 @@ fn unexpected(transport: Transport, port: u16, spoken: Protocol, keys: &mut Keys
 pub fn conn(c: &Conn) -> Analysis {
     let mut keys = Keys::new();
     let port = c.orig_dport.unwrap_or(c.dport);
+    let mut fields = Fields {
+        transport: "tcp",
+        port,
+        ..Fields::default()
+    };
     let inner = ident::identify(Transport::Tcp, &c.rx.0);
     let protocol = if let Some(t) = &c.tls {
         // The listener ended TLS: the hello is kept apart and `rx` holds what came inside.
-        let parsed_sni = hello(&t.hello.0, &mut keys);
-        if t.sni.is_none()
-            && let Some(sni) = parsed_sni
-        {
+        let parsed_sni = hello(&t.hello.0, &mut keys, &mut fields);
+        if let Some(sni) = &t.sni {
+            fields.sni = Some(sni.clone());
+        } else if let Some(sni) = parsed_sni {
             keys.push(("sni", sni));
         }
         unexpected(Transport::Tcp, port, Protocol::Tls, &mut keys);
-        payload(inner, &c.rx.0, &mut keys);
+        payload(inner, &c.rx.0, &mut keys, &mut fields);
         if inner.is_known() {
             format!("tls/{}", inner.name())
         } else {
@@ -100,27 +160,57 @@ pub fn conn(c: &Conn) -> Analysis {
         }
     } else {
         if inner == Protocol::Tls
-            && let Some(sni) = hello(&c.rx.0, &mut keys)
+            && let Some(sni) = hello(&c.rx.0, &mut keys, &mut fields)
         {
             keys.push(("sni", sni));
         }
         unexpected(Transport::Tcp, port, inner, &mut keys);
-        payload(inner, &c.rx.0, &mut keys);
+        payload(inner, &c.rx.0, &mut keys, &mut fields);
         inner.name().to_owned()
     };
-    Analysis { protocol, keys }
+    fields.protocol.clone_from(&protocol);
+    Analysis {
+        protocol,
+        keys,
+        fields,
+    }
 }
 
 /// A UDP datagram.
 pub fn dgram(d: &Dgram) -> Analysis {
     let mut keys = Keys::new();
+    let mut fields = Fields {
+        transport: "udp",
+        port: d.dport,
+        ..Fields::default()
+    };
     let spoken = ident::identify(Transport::Udp, &d.data.0);
     unexpected(Transport::Udp, d.dport, spoken, &mut keys);
-    payload(spoken, &d.data.0, &mut keys);
+    payload(spoken, &d.data.0, &mut keys, &mut fields);
+    spoken.name().clone_into(&mut fields.protocol);
     Analysis {
         protocol: spoken.name().to_owned(),
         keys,
+        fields,
     }
+}
+
+/// The fields of a payload sent to `port` (no TLS termination), as a rule example describes one.
+pub fn fields(udp: bool, port: u16, bytes: &[u8]) -> Fields {
+    let mut keys = Keys::new();
+    let transport = if udp { Transport::Udp } else { Transport::Tcp };
+    let mut fields = Fields {
+        transport: if udp { "udp" } else { "tcp" },
+        port,
+        ..Fields::default()
+    };
+    let spoken = ident::identify(transport, bytes);
+    if spoken == Protocol::Tls {
+        hello(bytes, &mut keys, &mut fields);
+    }
+    payload(spoken, bytes, &mut keys, &mut fields);
+    spoken.name().clone_into(&mut fields.protocol);
+    fields
 }
 
 /// A `ClientHello`, as `dump --decode` shows it.

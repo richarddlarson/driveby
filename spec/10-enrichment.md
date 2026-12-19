@@ -28,7 +28,7 @@ that fails to download keeps its last good version; the reports show each feed's
 | Tor exit list (`check.torproject.org/torbulkexitlist`) | Tor exit addresses | hourly (fetched every run, cached) | public |
 | Cloud provider ranges (AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode, Cloudflare, Fastly, …) | "hosted at provider X, region Y" | daily | each provider's published file |
 | Crawler ranges (Googlebot, Bingbot, Applebot, DuckDuckBot, OpenAI GPTBot and friends, Common Crawl, …) | verified crawler identity by address | daily | each publisher's file |
-| Research-scanner ranges (Censys, Shadowserver, and others that publish theirs) | "known benign research scanner" | daily | each publisher's file, listed in `rules/scanners.yaml` |
+| Research-scanner ranges (OpenFilters `internet-scanners`: Censys, Shadowserver, and 70 more) | "known research scanner" | daily | Unlicense |
 | Spamhaus DROP and EDROP (JSON) | hijacked or criminal netblocks | daily | Spamhaus DROP terms (free use) |
 | FireHOL `firehol_level1` / `level2`, blocklist.de, CINS Army, ET compromised IPs, abuse.ch Feodo Tracker | blocklist membership | daily | per list (recorded in spec 15 §3) |
 | CISA Known Exploited Vulnerabilities (JSON) | "this CVE is exploited in the wild" | daily | public domain (U.S. government work) |
@@ -51,8 +51,12 @@ the configuration (which `egress` then allowlists, §5).
   - the JA4 database, which has no free download;
   - Azure's ranges, which have no stable address;
   - EDROP, which is now part of DROP.
-- **Waiting for R-014:** the research-scanner ranges, Nuclei templates, `uap-core`,
-  `crawler-user-agents`, and `ai.robots.txt`. They feed classification.
+- **Added by R-014 (D-072):** `scanners` (OpenFilters' research-scanner ranges, daily), `nuclei`,
+  `uap-core`, `crawler-agents`, and `ai-robots` (weekly), for 38 feeds. The two GitHub archives are
+  read at download, and DriveBy keeps only its own form: `network scanner` lines, and an index of
+  the Nuclei HTTP templates' request paths with their ids, severities, and CVEs (generic paths
+  left out). User-agent families come from ai.robots.txt, then uap-core, then
+  `crawler-user-agents`.
 - **Owner's feeds:** `[[feeds.custom]]` adds a feed in the `address-list`, `geofeed`, or
   `prefix-json` format.
 - **Storage:**

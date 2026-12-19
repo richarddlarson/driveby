@@ -154,6 +154,7 @@ the exact list is enforced by review and `cargo deny`.
 | `zstd` (no default features) | segment, summary, and rollup compression (D-018, D-062) | BSD-3-Clause (libzstd: BSD-3-Clause, built from the bundled source) |
 | `maxminddb` (no default features: read into memory, no mmap) | reading MMDB geo and ASN databases (D-071) | ISC |
 | `regex`, `aho-corasick` | rule matching in linear time (no backtracking) | MIT / Apache-2.0 |
+| `serde-saphyr` (only `deserialize`) | the rule files and uap-core's `regexes.yaml`, read with enforced budgets (D-072) | MIT / Apache-2.0 |
 | `ureq` (no default features, `rustls-no-provider`; ring, the system's CA bundle) | downloading feeds, keyed APIs (only through `egress`, D-071) | MIT / Apache-2.0 |
 | `flate2` (no default features, `rust_backend`: `miniz_oxide`) | gzip-compressed feeds (D-071) | MIT / Apache-2.0 |
 | `sha2` | file hashes, JA4, the HTTP header-order fingerprint | MIT / Apache-2.0 |
@@ -169,8 +170,9 @@ options with `std` (D-048). `xtask`, never shipped, uses `serde_json` for the UI
 (D-050). The fuzz targets in `fuzz/` (never shipped, not in the workspace) use `libfuzzer-sys`
 (D-055).
 
-Chosen later, each with its own decision: a YAML parser for the rule pack and Nuclei templates
-(R-014), a DNS client for Team Cymru lookups (R-027). Tests add `proptest` and `insta`. The report UI's npm dependencies are listed in spec 12 §5.
+Chosen later, each with its own decision: a DNS client for Team Cymru lookups (R-027). The YAML
+parser is `serde-saphyr` (D-072); Nuclei templates are read line by line, and their GitHub archive
+by DriveBy's own tar reader in `driveby-parse`, so no `tar` crate is used. Tests add `proptest` and `insta`. The report UI's npm dependencies are listed in spec 12 §5.
 
 Not used, on purpose: OpenSSL (rustls instead), libpcap (D-024), any web framework or HTTP server
 (D-008, D-043), any database engine (files, D-017).

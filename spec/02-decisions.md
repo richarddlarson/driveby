@@ -93,6 +93,7 @@ Template:
 - [D-069](#d-069--a-project-website-later-with-the-demo-report-q7) A project website later, with the demo report (Q7)
 - [D-070](#d-070--parsers-and-protocol-identification-as-built-r-012) Parsers and protocol identification as built (R-012)
 - [D-071](#d-071--feeds-and-offline-enrichment-as-built-r-013) Feeds and offline enrichment as built (R-013)
+- [D-072](#d-072--rule-pack-classification-and-whats-new-as-built-r-014) Rule pack, classification, and what's new as built (R-014)
 <!-- index:end -->
 
 ---
@@ -1294,3 +1295,184 @@ Template:
   with the sources: the JA4 database has no free download, Azure has no stable address, and
   IEEE turns away a generic client. They are recorded here and not worked around.
 
+## D-072 — Rule pack, classification, and what's new as built (R-014)
+- Date: 2026-12-19
+- Status: Accepted (the owner, 2026-12-19)
+- Decision:
+  1. **The owner's answers (2026-12-19).** The new feeds were downloaded once each from the
+     development machine to check their formats and terms (kept outside the repository, never
+     committed). The research-scanner ranges come from the OpenFilters `internet-scanners`
+     repository, downloaded daily as a feed, not from a list DriveBy maintains
+     (`rules/scanners.yaml` in the roadmap's plan).
+  2. **The rule format** (spec 11 §6). A rule file is a YAML list. Each rule has:
+     - `id` (lower case, digits, `.`, `_`, `-`; at most 80 bytes), `title`, `category`, and
+       `severity` (`info` to `critical`);
+     - optional `cve`, `attack` (ATT&CK technique ids), `tags`, and `references` (shown, never
+       fetched);
+     - `when`, its conditions;
+     - `examples`: payloads it must or must not match (`payload` or `payload_hex`, and optionally
+       `transport`, `port`, and `matches: false`).
+
+     Unknown fields are errors. `scan-only` and `unknown` are given by DriveBy, never by a rule.
+
+     Conditions under `when` must all hold. `all`, `any`, and `not` combine them, nested at most
+     16 deep. The conditions are:
+     - `transport`, `port`, `protocol` (`http` also matches `tls/http`), `method`, `path`, `ja4`,
+       and `hassh`: one value or a list, exact;
+     - `path_contains`, `query_contains`, and `user_agent_contains`: substrings, ASCII case
+       ignored, by Aho–Corasick;
+     - `*_matches` for `path`, `query`, `host`, `user_agent`, `sni`, `ssh_client`, `username`, and
+       `password`: a regular expression;
+     - `header` (present) and `header_matches` (by name);
+     - for the payload: `payload_contains` (exact), `payload_icontains`, `payload_matches` (bytes;
+       `(?-u)` for binary), `payload_hex_starts_with`, and `payload_empty`.
+
+     A condition on a field the record lacks is false. Payload conditions look at the first
+     64 KiB. Each regular expression is compiled by the `regex` crate with a 1 MiB size limit, so
+     matching takes linear time and no rule can make it slow. Conditions are tried cheapest first.
+  3. **The rule pack.** 88 rules in `rules/*.yaml`, one file per category, compiled into the
+     reporter:
+
+     | Category | Rules |
+     |---|---|
+     | exploit | 28 |
+     | recon | 15 |
+     | amplification-probe | 11 |
+     | credential | 7 |
+     | malware | 6 |
+     | research-scan | 5 |
+     | crawler | 5 |
+     | misdirected | 5 |
+     | proxy-abuse | 4 |
+     | benign | 2 |
+
+     Every rule has examples, synthetic and using documentation addresses. `cargo test` runs them
+     all and checks that every category a rule can give has a rule.
+
+     **Local rules.** The owner's rules are read from `<data_dir>/rules/*.yaml`: at most 64
+     files of at most 1 MiB each, loaded after the built-in ones. A local rule with a built-in id
+     is an error unless it says `override: true`, and then it replaces that rule. A local file's
+     problems are errors of the run, and the rule in question is left out.
+
+     **Version.** The pack's version is `builtin-<12 hex digits>` (a SHA-256 of the files), with
+     `+local-<hex>` when local rules loaded. It goes in each summary's `meta.rules_version`.
+  4. **Classification** (`crates/driveby/src/rules/classify.rs`). Every record gets one category.
+     The sources, in order of authority:
+     1. **Identity.** An address in a crawler's published range is `crawler`. An address in a
+        research scanner's range, or a record matching a `research-scan` rule (a scanner's own
+        user agent), is `research-scan`.
+     2. **The rules.** Of the rules a record matches, the most telling category wins, in this
+        order: malware, exploit, credential, proxy-abuse, amplification-probe, recon,
+        research-scan, crawler, misdirected, benign.
+     3. **Nuclei.** A request path that a Nuclei template with a CVE requests is `exploit`
+        (unless a rule already said `malware`). A path that only CVE-less templates request is
+        `recon` if no rule matched.
+     4. **AI agents.** A user agent that ai.robots.txt names is `crawler` (a claim).
+     5. **Otherwise** `scan-only` without a payload, else `unknown`.
+
+     Every rule matched, every CVE (from rules and templates), and those in CISA's KEV catalog are
+     kept whatever the category. Spec 11's other identities (cloud, Tor, blocklisted) stay
+     enrichment, not categories.
+  5. **Summaries.**
+     - **New dimensions:** `category`, `rule`, `tag`, `cve`, `kev`, `nuclei`, and `ua_family`.
+       `unknown_port` and `unknown_payload` count what nothing recognized, for `rules coverage`.
+     - **A new series:** `category`.
+     - **Samples:** kept per category (20) and per rule (`rule:<id>`, 5); the `unclassified` key
+       is gone.
+     - **Novelty and bursts:** `novelty` lists each dimension's new keys, and `bursts` lists
+       bursts (item 8).
+     - The format stays 1: every new field is new, and `samples` still means "by category".
+     - A builder remembers the families of 65,536 user agents.
+  6. **The new feeds** (38 in all). Archives are read with DriveBy's own tar reader, in
+     `driveby-parse`, which keeps only regular files and never writes to disk.
+
+     | Feed | Source | Refresh | What DriveBy keeps |
+     |---|---|---|---|
+     | `nuclei` | `projectdiscovery/nuclei-templates`, branch `main`, as a GitHub archive | weekly | an index built at download |
+     | `scanners` | OpenFilters `internet-scanners`, as a GitHub archive | daily | `network scanner` lines |
+     | `uap-core` | `regexes.yaml` | weekly | the file |
+     | `crawler-agents` | `crawler-user-agents.json` | weekly | the file |
+     | `ai-robots` | ai.robots.txt's `robots.json` | weekly | the file |
+
+     The two archives redirect to `codeload.github.com`, the only redirect host they may use.
+
+     - **`nuclei`.** HTTP templates only (`http/`, not `dast/`), read line by line rather than as
+       YAML. The index keeps id, severity, CVEs, and the paths from `{{BaseURL}}` and raw request
+       lines, without the query. It leaves out `/`, templated paths, and any path that more than
+       3 templates request (`/login`, `/index.php`). The download of 2026-12-19 gave 7,829 paths
+       and 8,748 entries, 4,072 with CVEs, in 0.28 s.
+     - **`scanners`.** The scanner's name comes from each `cidr/<name>_v4.txt` and `_v6.txt` file;
+       the combined `scanners_*` files are left out. The download gave 31,434 networks from 75
+       scanners, as `scanner:<name>` types.
+     - **`uap-core`.** Only `user_agent_parsers`. Each pattern is compiled alone with limits; 432
+       of 433 compile (the rest are skipped).
+     - **`crawler-agents`.** 1,530 patterns, in one set.
+     - **`ai-robots`.** 215 names, matched as substrings.
+
+     **User-agent families.** `ua_family` is found in this order:
+     1. an AI agent (`ai:GPTBot`);
+     2. uap-core's name (`Chrome`, `curl`);
+     3. a crawler (`crawler:AhrefsBot`).
+
+     `crawler-user-agents` also lists HTTP libraries such as curl and python-requests, so uap-core
+     names those first, and only AI agents affect the category. A family is a claim, never proof.
+  7. **First-seen sets.** `state/seen/<sensor>/<dimension>.bin` holds sorted 64-bit hashes (the
+     first 8 bytes of SHA-256) of every key seen, for these dimensions: `source`, `asn`,
+     `http_path`, `user_agent`, `ja4`, `hassh`, `payload`, `rule`, and `cve`. Spec 11's "URLs"
+     are the paths.
+
+     As each segment is summarized, the keys its summary keeps that aren't in the set become its
+     novelty (at most 200 per dimension, oldest first) and join the set. A rollup keeps at most
+     1,000 per dimension. A set stops growing at 8 million hashes (64 MiB). A damaged set is an
+     error of the run, never read as empty.
+  8. **Bursts** are found as each hour rollup is built, not per segment, so an hour is compared
+     with hours whatever the segment length. A key is a burst when all of these hold:
+     - its count in the hour is at least 20;
+     - its count is at least 10 times the median of the same hour on each of the four weeks
+       before;
+     - all four of those hour rollups exist.
+
+     The dimensions checked are `port`, `protocol`, `category`, `rule`, `cve`, `asn`, `country`,
+     `ja4`, and `hassh`, each for its top 50 keys. Each burst records dimension, key, hour, count,
+     and median. A summary lists at most 200, the largest jumps first.
+  9. **Commands.**
+     - `driveby rules list` shows every rule: id, category, severity, title, CVEs and ATT&CK, and
+       where a local rule came from. It fails if a local file has problems.
+     - `driveby rules test FILE` compiles each rule in a file and runs its examples. A rule
+       without examples, or reusing a built-in id without `override`, fails.
+     - `driveby rules coverage` reads the last week's hour rollups. It shows how many records were
+       `unknown`, the ports with the most, and the 20 most common unknown payloads, each with an
+       escaped sample when one was kept.
+     - `driveby dump --filter EXPR` shows only the connections and datagrams that match rule
+       conditions written as YAML (`'protocol: http'`, `'{port: [22, 2222]}'`); packets are then
+       counted, not shown.
+  10. **Dependencies.**
+      - `regex` 1 (`std`, `perf`, `unicode`) and `aho-corasick` 1 (`std`, `perf-literal`), both
+        MIT OR Apache-2.0 / Unlicense, already in spec 05's plan.
+      - `serde-saphyr` 3.1 (MIT OR Apache-2.0), the YAML parser spec 05 left for this decision:
+        - it reads into `serde` types directly, with a budget enforced as it parses: the rule
+          files' limit is 1 MiB, 200,000 events, 64 anchors and aliases, depth 32, one document,
+          100,000 nodes, and 2 MiB of scalars;
+        - `serde_yaml` is unmaintained, and `yaml-rust2` and `saphyr` have no `serde` support.
+
+      They bring `regex-automata`, `regex-syntax`, `granit-parser`, `annotate-snippets`,
+      `anstyle`, `unicode-width`, `encoding_rs` (its data under BSD-3-Clause too), `encoding_rs_io`,
+      `simdutf8`, `smallvec`, `scopeguard`, `num-traits`, `multiversion_no_op`, and `rustversion`.
+      `cargo deny` passes. No `tar` crate: DriveBy's reader is about 200 lines and is fuzzed.
+  11. **Fuzzing.** New `parse_tar` (the tar reader and the Nuclei template and index readers):
+      2.0 million runs, no crash. `parse_feed` now covers the scanner, crawler, and AI agent
+      lists: 412,000 runs, no crash.
+  12. **Measured** (x86_64, release build):
+      - matching the pack against an HTTP request takes about 6 µs, and against a 64 KiB unknown
+        payload 43 µs;
+      - compiling the pack takes 25 ms;
+      - loading uap-core takes 33 ms, crawler-user-agents 20 ms;
+      - building the Nuclei index takes 0.28 s.
+- Why: Spec 11 §6–7 and the roadmap's R-014. Linear-time patterns and enforced YAML budgets
+  mean neither a rule nor the traffic nor a feed can make a run slow. Matching the rules to every
+  record, and keeping every match, CVE, and KEV mark beside the one category, lets reports filter by
+  any of them. A record has one story: who sent it outranks what it sent, so a scanner's safe checks
+  are never counted as attacks. Deriving the Nuclei index at download keeps 37 MB of templates out of
+  every run.
+- The owner accepted it as written (2026-12-19), the five new feeds and the category order
+  included.

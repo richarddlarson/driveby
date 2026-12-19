@@ -1,0 +1,56 @@
+# Research scans: internet measurement and attack-surface services that say who they are
+# (spec 11 §6). Their published address ranges (the OpenFilters scanner list, when that feed is on)
+# are matched before any rule.
+
+- id: research-scan.censys
+  title: Censys
+  category: research-scan
+  severity: info
+  tags: [censys]
+  references: [https://support.censys.io/hc/en-us/articles/360043177092]
+  when:
+    user_agent_contains: [CensysInspect]
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (compatible; CensysInspect/1.1; +https://about.censys.io/)\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: curl/8.5.0\r\n\r\n"
+      matches: false
+
+- id: research-scan.palo-alto-expanse
+  title: Palo Alto Networks Cortex Xpanse
+  category: research-scan
+  severity: info
+  tags: [expanse]
+  when:
+    user_agent_contains: ['Expanse, a Palo Alto Networks company', 'Palo Alto Networks company']
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Expanse, a Palo Alto Networks company, searches across the global IPv4 space multiple times per day to identify customers' presences on the Internet.\r\n\r\n"
+
+- id: research-scan.internet-measurement
+  title: internet-measurement.com
+  category: research-scan
+  severity: info
+  when:
+    user_agent_contains: [internet-measurement.com]
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (compatible; InternetMeasurement/1.0; +https://internet-measurement.com/)\r\n\r\n"
+
+- id: research-scan.leakix
+  title: LeakIX
+  category: research-scan
+  severity: info
+  when:
+    user_agent_contains: [l9explore, l9tcpid, leakix.net]
+  examples:
+    - payload: "GET /.git/config HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (l9explore/1.2.2)\r\n\r\n"
+
+- id: research-scan.other
+  title: Another self-identified measurement or attack-surface scanner
+  category: research-scan
+  severity: info
+  when:
+    user_agent_contains: [onyphe, netcraft, binaryedge, stretchoid, criminalip, 'modat scanner', 'odin.io', 'shadowserver', 'researchscan', 'scanner.ducks.party', 'internettl.org', 'cyberresilience.io', 'project sonar', 'rapid7', 'hypestat', 'bitsightbot', 'securitytrails', 'recyber', 'zoomeye', 'fofa', 'quake.360']
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (compatible; ONYPHE/2.0; +https://www.onyphe.io)\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (compatible; Shadowserver Foundation scan)\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0\r\n\r\n"
+      matches: false

@@ -1,0 +1,62 @@
+# Proxy abuse: using the host as an open proxy or relay (spec 11 §6).
+
+- id: proxy-abuse.http-connect
+  title: An HTTP CONNECT tunnel request
+  category: proxy-abuse
+  severity: medium
+  attack: [T1090]
+  tags: [proxy]
+  when:
+    protocol: http-connect
+  examples:
+    - payload: "CONNECT www.example.com:443 HTTP/1.1\r\nHost: www.example.com:443\r\n\r\n"
+      port: 3128
+    - payload: "GET / HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: proxy-abuse.absolute-uri
+  title: A request for another site (an open-proxy test)
+  category: proxy-abuse
+  severity: medium
+  attack: [T1090]
+  tags: [proxy]
+  when:
+    protocol: http
+    payload_matches: '(?i)^[A-Z]{3,10} https?://'
+  examples:
+    - payload: "GET http://www.example.com/ HTTP/1.1\r\nHost: www.example.com\r\n\r\n"
+      port: 8080
+    - payload: "GET /http://www.example.com/ HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: proxy-abuse.socks
+  title: A SOCKS proxy handshake
+  category: proxy-abuse
+  severity: medium
+  attack: [T1090]
+  tags: [proxy, socks]
+  when:
+    protocol: [socks4, socks5]
+  examples:
+    - payload_hex: '05 01 00'
+      port: 1080
+    - payload_hex: '04 01 00 50 c6 33 64 07 00'
+      port: 1080
+    - payload_hex: '05 01'
+      port: 1080
+      matches: false
+
+- id: proxy-abuse.smtp-relay
+  title: An SMTP greeting (an open-relay test)
+  category: proxy-abuse
+  severity: low
+  attack: [T1090]
+  tags: [smtp, spam]
+  when:
+    protocol: smtp
+  examples:
+    - payload: "EHLO example.com\r\n"
+      port: 25
+    - payload: "HELLO\r\n"
+      port: 25
+      matches: false
