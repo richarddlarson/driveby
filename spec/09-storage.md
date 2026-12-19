@@ -197,7 +197,10 @@ format stayed 1. **R-014 (D-072)** classifies every record: the dimensions `cate
 `tag`, `cve`, `kev`, `nuclei`, `ua_family`, `unknown_port`, and `unknown_payload`, a `category`
 series, samples by category (20) and by rule (`rule:<id>`, 5) in place of `unclassified`,
 `meta.rules_version`, `novelty` (each dimension's new keys, from `state/seen/<sensor>/`), and in
-hour rollups and longer `bursts`; the format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
+hour rollups and longer `bursts`; the format stayed 1. **R-015 (D-073)** added the `cube`
+dimension (category, country, network, port, protocol, and source type together, for the report's
+filters), each source row's counts by category, and the dimensions `crawler_verified` and
+`crawler_unverified`; the format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
 the newest two kept.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period

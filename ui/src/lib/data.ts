@@ -1,19 +1,161 @@
-// The data every report page embeds (spec 12 §6, D-021): JSON in
+// The data every report page embeds (spec 12 §6, D-021, D-073): JSON in
 // <script type="application/json" id="driveby-data">, which never executes. The reporter escapes
 // <, >, &, U+2028, and U+2029 inside it, so no content can close the element; this module only
-// reads it back with JSON.parse and checks its shape. Every string in it may be hostile and is
-// only ever shown as text.
+// reads it back with JSON.parse and checks its shape, dropping what doesn't fit. Every string in
+// it may be hostile and is only ever shown as text. The reporter's side is
+// crates/driveby/src/report/data.rs.
 
 export const DATA_ELEMENT_ID = 'driveby-data';
 
 /** The report data format's version, checked before anything is shown. */
 export const DATA_SCHEMA = 1;
 
+/** A table row: key, events, payload bytes, distinct sources (estimated), first and last (ms). */
+export interface Row {
+  key: string;
+  count: number;
+  bytes: number;
+  sources: number;
+  first: number;
+  last: number;
+}
+
+export interface Table {
+  rows: Row[];
+  /** The keys left out, summed. */
+  other: Row | null;
+  /** Keys before the reporter cut the table. */
+  keys: number;
+}
+
+export interface Series {
+  start: number;
+  step: number;
+  len: number;
+  keys: Record<string, number[]>;
+}
+
+export interface Totals {
+  connections: number;
+  datagrams: number;
+  packets: number;
+  bytes: number;
+  sources: number;
+  scans: number | null;
+  countries: number;
+  networks: number;
+}
+
+export interface Previous {
+  start: number;
+  end: number;
+  totals: Totals;
+  categories: Record<string, number>;
+  countries: string[];
+}
+
+/** A cube cell: category, country, network, port, protocol, source type; events, bytes. */
+export interface Cell {
+  category: string;
+  country: string;
+  asn: string;
+  port: string;
+  protocol: string;
+  source_type: string;
+  count: number;
+  bytes: number;
+}
+
+export interface Source {
+  address: string;
+  count: number;
+  bytes: number;
+  first: number;
+  last: number;
+  ports: [string, number][];
+  other_ports: number;
+  categories: Record<string, number>;
+  country: string | null;
+  place: string | null;
+  coordinates: [number, number] | null;
+  network: string | null;
+  registered: string | null;
+  types: string[];
+  cloud_region: string | null;
+  lists: string[];
+}
+
+export interface Sample {
+  keys: string[];
+  time: number;
+  transport: string;
+  source: string;
+  sport: number;
+  destination: string;
+  port: number;
+  redirected_from: number | null;
+  preset: string | null;
+  close: string | null;
+  length: number;
+  /** The payload as kept, base64. */
+  payload: string;
+  cut: boolean;
+  payload_key: string | null;
+  /** What the parsers found: shown field by field, as text. */
+  decoded: Record<string, unknown>;
+}
+
+export interface Rule {
+  title: string;
+  category: string;
+  severity: string;
+  cve: string[];
+  attack: string[];
+  tags: string[];
+  references: string[];
+  origin: string;
+}
+
+export interface Burst {
+  dimension: string;
+  key: string;
+  hour: number;
+  count: number;
+  median: number;
+}
+
+export interface Feed {
+  name: string;
+  title: string;
+  version: string;
+  license: string;
+  attribution: string | null;
+}
+
 export interface ReportData {
   schema: typeof DATA_SCHEMA;
   title: string;
   sensor: string;
-  period: { from: string; to: string };
+  version: string;
+  generated: number;
+  time_zone: string;
+  period: { start: number; end: number; label: string };
+  totals: Totals;
+  previous: Previous | null;
+  series: Record<string, Series>;
+  tables: Record<string, Table>;
+  cube: Cell[];
+  cube_other: number;
+  sources: Source[];
+  samples: Sample[];
+  rules: Record<string, Rule>;
+  novelty: Record<string, string[]>;
+  bursts: Burst[];
+  /** The sensors' health counters, shown by name. */
+  health: Record<string, unknown>;
+  feeds: Feed[];
+  rules_version: string | null;
+  notes: string[];
 }
 
 export type DataResult = { ok: true; data: ReportData } | { ok: false; error: string };
@@ -33,6 +175,224 @@ export function readReportData(doc: Pick<Document, 'getElementById'>): DataResul
   return parseReportData(value);
 }
 
+class Shape extends Error {}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function rec(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw new Shape();
+  return value;
+}
+function str(value: unknown): string {
+  if (typeof value !== 'string') throw new Shape();
+  return value;
+}
+function num(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Shape();
+  return value;
+}
+function bool(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new Shape();
+  return value;
+}
+function optStr(value: unknown): string | null {
+  return value === undefined || value === null ? null : str(value);
+}
+function optNum(value: unknown): number | null {
+  return value === undefined || value === null ? null : num(value);
+}
+function arr(value: unknown): unknown[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Shape();
+  return value;
+}
+function strs(value: unknown): string[] {
+  return arr(value).map(str);
+}
+/** Items that fit; the rest are dropped (one bad row shouldn't hide a report). */
+function each<T>(value: unknown, read: (item: unknown) => T): T[] {
+  const out: T[] = [];
+  for (const item of arr(value)) {
+    try {
+      out.push(read(item));
+    } catch (e) {
+      if (!(e instanceof Shape)) throw e;
+    }
+  }
+  return out;
+}
+/** A map with string keys, read into a Map-like plain object with no prototype. */
+function dict<T>(value: unknown, read: (item: unknown) => T): Record<string, T> {
+  const out = Object.create(null) as Record<string, T>;
+  if (value === undefined || value === null) return out;
+  for (const [k, v] of Object.entries(rec(value))) {
+    try {
+      out[k] = read(v);
+    } catch (e) {
+      if (!(e instanceof Shape)) throw e;
+    }
+  }
+  return out;
+}
+
+function row(value: unknown): Row {
+  const a = arr(value);
+  return {
+    key: str(a[0]),
+    count: num(a[1]),
+    bytes: num(a[2]),
+    sources: num(a[3]),
+    first: num(a[4]),
+    last: num(a[5]),
+  };
+}
+
+function table(value: unknown): Table {
+  const t = rec(value);
+  return {
+    rows: each(t.rows, row),
+    other: t.other === undefined || t.other === null ? null : row(t.other),
+    keys: num(t.keys),
+  };
+}
+
+function series(value: unknown): Series {
+  const s = rec(value);
+  const len = num(s.len);
+  return {
+    start: num(s.start),
+    step: num(s.step),
+    len,
+    keys: dict(s.keys, (v) => arr(v).map(num)),
+  };
+}
+
+function totals(value: unknown): Totals {
+  const t = rec(value);
+  return {
+    connections: num(t.connections),
+    datagrams: num(t.datagrams),
+    packets: num(t.packets),
+    bytes: num(t.bytes),
+    sources: num(t.sources),
+    scans: optNum(t.scans),
+    countries: num(t.countries),
+    networks: num(t.networks),
+  };
+}
+
+function cell(value: unknown): Cell {
+  const a = arr(value);
+  return {
+    category: str(a[0]),
+    country: str(a[1]),
+    asn: str(a[2]),
+    port: str(a[3]),
+    protocol: str(a[4]),
+    source_type: str(a[5]),
+    count: num(a[6]),
+    bytes: num(a[7]),
+  };
+}
+
+function source(value: unknown): Source {
+  const s = rec(value);
+  const c = s.coordinates === undefined || s.coordinates === null ? null : arr(s.coordinates);
+  return {
+    address: str(s.address),
+    count: num(s.count),
+    bytes: num(s.bytes),
+    first: num(s.first),
+    last: num(s.last),
+    ports: each(s.ports, (p) => {
+      const a = arr(p);
+      return [str(a[0]), num(a[1])] as [string, number];
+    }),
+    other_ports: num(s.other_ports),
+    categories: dict(s.categories, num),
+    country: optStr(s.country),
+    place: optStr(s.place),
+    coordinates: c ? [num(c[0]), num(c[1])] : null,
+    network: optStr(s.network),
+    registered: optStr(s.registered),
+    types: strs(s.types),
+    cloud_region: optStr(s.cloud_region),
+    lists: strs(s.lists),
+  };
+}
+
+function sample(value: unknown): Sample {
+  const s = rec(value);
+  return {
+    keys: strs(s.keys),
+    time: num(s.time),
+    transport: str(s.transport),
+    source: str(s.source),
+    sport: num(s.sport),
+    destination: str(s.destination),
+    port: num(s.port),
+    redirected_from: optNum(s.redirected_from),
+    preset: optStr(s.preset),
+    close: optStr(s.close),
+    length: num(s.length),
+    payload: str(s.payload),
+    cut: bool(s.cut),
+    payload_key: optStr(s.payload_key),
+    decoded: isRecord(s.decoded) ? s.decoded : {},
+  };
+}
+
+function rule(value: unknown): Rule {
+  const r = rec(value);
+  return {
+    title: str(r.title),
+    category: str(r.category),
+    severity: str(r.severity),
+    cve: strs(r.cve),
+    attack: strs(r.attack),
+    tags: strs(r.tags),
+    references: strs(r.references),
+    origin: str(r.origin),
+  };
+}
+
+function burst(value: unknown): Burst {
+  const b = rec(value);
+  return {
+    dimension: str(b.dimension),
+    key: str(b.key),
+    hour: num(b.hour),
+    count: num(b.count),
+    median: num(b.median),
+  };
+}
+
+function feed(value: unknown): Feed {
+  const f = rec(value);
+  return {
+    name: str(f.name),
+    title: str(f.title),
+    version: str(f.version),
+    license: str(f.license),
+    attribution: optStr(f.attribution),
+  };
+}
+
+function previous(value: unknown): Previous | null {
+  if (value === undefined || value === null) return null;
+  const p = rec(value);
+  const period = rec(p.period);
+  return {
+    start: num(period.start),
+    end: num(period.end),
+    totals: totals(p.totals),
+    categories: dict(p.categories, num),
+    countries: strs(p.countries),
+  };
+}
+
 /** Check that a parsed value has the shape of {@link ReportData}. */
 export function parseReportData(value: unknown): DataResult {
   if (!isRecord(value)) {
@@ -41,17 +401,37 @@ export function parseReportData(value: unknown): DataResult {
   if (value.schema !== DATA_SCHEMA) {
     return { ok: false, error: 'This report was made by a different version of DriveBy.' };
   }
-  const { title, sensor, period } = value;
-  if (typeof title !== 'string' || typeof sensor !== 'string' || !isRecord(period)) {
-    return { ok: false, error: 'The report data is incomplete.' };
+  try {
+    const period = rec(value.period);
+    const data: ReportData = {
+      schema: DATA_SCHEMA,
+      title: str(value.title),
+      sensor: str(value.sensor),
+      version: str(value.version),
+      generated: num(value.generated),
+      time_zone: str(value.time_zone),
+      period: { start: num(period.start), end: num(period.end), label: str(period.label) },
+      totals: totals(value.totals),
+      previous: previous(value.previous),
+      series: dict(value.series, series),
+      tables: dict(value.tables, table),
+      cube: each(value.cube, cell),
+      cube_other: num(value.cube_other ?? 0),
+      sources: each(value.sources, source),
+      samples: each(value.samples, sample),
+      rules: dict(value.rules, rule),
+      novelty: dict(value.novelty, strs),
+      bursts: each(value.bursts, burst),
+      health: isRecord(value.health) ? value.health : {},
+      feeds: each(value.feeds, feed),
+      rules_version: optStr(value.rules_version),
+      notes: strs(value.notes),
+    };
+    return { ok: true, data };
+  } catch (e) {
+    if (e instanceof Shape) {
+      return { ok: false, error: 'The report data is incomplete.' };
+    }
+    throw e;
   }
-  const { from, to } = period;
-  if (typeof from !== 'string' || typeof to !== 'string') {
-    return { ok: false, error: 'The report data is incomplete.' };
-  }
-  return { ok: true, data: { schema: DATA_SCHEMA, title, sensor, period: { from, to } } };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

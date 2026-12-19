@@ -5,13 +5,188 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>DriveBy report (development)</title>
-    <!-- The title holds markup on purpose: it must appear as text, never as HTML. -->
+    <!-- The unit tests' sample report (src/lib/testdata.ts); the title holds markup on purpose:
+         it must appear as text, never as HTML. -->
     <script type="application/json" id="driveby-data">
       {
         "schema": 1,
         "title": "Sample report \u003cscript\u003ealert(1)\u003c/script\u003e",
-        "sensor": "dev",
-        "period": { "from": "2026-12-17T14:00Z", "to": "2026-12-18T14:00Z" }
+        "sensor": "vps1",
+        "version": "driveby 0.1.0",
+        "generated": 1797600000000,
+        "time_zone": "UTC",
+        "period": {
+          "start": 1797510000000,
+          "end": 1797596400000,
+          "label": "24 hours"
+        },
+        "totals": {
+          "connections": 90,
+          "datagrams": 10,
+          "packets": 0,
+          "bytes": 5000,
+          "sources": 12,
+          "countries": 2,
+          "networks": 2
+        },
+        "previous": {
+          "period": {
+            "start": 1797423600000,
+            "end": 1797510000000,
+            "label": ""
+          },
+          "totals": {
+            "connections": 40,
+            "datagrams": 10,
+            "packets": 0,
+            "bytes": 1000,
+            "sources": 5,
+            "countries": 1,
+            "networks": 1
+          },
+          "categories": {
+            "exploit": 5
+          },
+          "countries": ["US"]
+        },
+        "series": {
+          "category": {
+            "start": 1797510000000,
+            "step": 3600000,
+            "len": 3,
+            "keys": {
+              "exploit": [1, 2, 3],
+              "recon": [10, 0, 0]
+            }
+          }
+        },
+        "tables": {
+          "category": {
+            "rows": [
+              ["recon", 60, 3000, 8, 1797510000000, 1797590000000],
+              ["exploit", 30, 1500, 3, 1797520000000, 1797580000000],
+              ["amplification-probe", 10, 500, 1, 1797530000000, 1797530000000]
+            ],
+            "keys": 3
+          },
+          "country": {
+            "rows": [
+              ["US", 70, 4000, 9, 1797510000000, 1797590000000],
+              ["DE", 30, 1000, 3, 1797520000000, 1797580000000]
+            ],
+            "keys": 2
+          },
+          "asn": {
+            "rows": [["AS64500 Example Hosting Inc.", 70, 4000, 9, 0, 0]],
+            "keys": 1
+          },
+          "rule": {
+            "rows": [["exploit.log4shell", 30, 1500, 3, 1797520000000, 1797580000000]],
+            "keys": 1
+          },
+          "kev": {
+            "rows": [["CVE-2021-44228", 30, 1500, 3, 0, 0]],
+            "keys": 1
+          },
+          "http_path": {
+            "rows": [
+              ["/.env", 20, 0, 4, 1797510000000, 1797511000000],
+              [
+                "/\u003c/script\u003e\u003cscript\u003ealert(1)\u003c/script\u003e",
+                1,
+                0,
+                1,
+                1797590000000,
+                1797590000000
+              ]
+            ],
+            "keys": 2
+          }
+        },
+        "cube_fields": ["category", "country", "asn", "port", "protocol", "source_type"],
+        "cube": [
+          ["recon", "US", "AS64500 Example Hosting Inc.", "tcp/80", "http", "other", 50, 2500],
+          ["recon", "DE", "AS64501 Example GmbH", "tcp/8080", "http", "other", 10, 500],
+          [
+            "exploit",
+            "US",
+            "AS64500 Example Hosting Inc.",
+            "tcp/80",
+            "http",
+            "scanner:x",
+            20,
+            1000
+          ],
+          ["exploit", "DE", "AS64501 Example GmbH", "tcp/80", "http", "other", 10, 500],
+          ["amplification-probe", "DE", "AS64501 Example GmbH", "udp/123", "ntp", "other", 10, 500]
+        ],
+        "cube_other": 0,
+        "sources": [
+          {
+            "address": "192.0.2.1",
+            "count": 50,
+            "bytes": 2500,
+            "first": 1797510000000,
+            "last": 1797590000000,
+            "ports": [["tcp/80", 50]],
+            "other_ports": 0,
+            "categories": {
+              "recon": 40,
+              "exploit": 10
+            },
+            "country": "US",
+            "network": "AS64500 Example Hosting Inc.",
+            "types": ["scanner:x"]
+          }
+        ],
+        "samples": [
+          {
+            "keys": ["exploit", "rule:exploit.log4shell"],
+            "time": 1797520000000,
+            "transport": "tcp",
+            "source": "192.0.2.1",
+            "sport": 40000,
+            "destination": "198.51.100.2",
+            "port": 80,
+            "length": 5,
+            "payload": "R0VUIC8=",
+            "cut": false,
+            "decoded": {
+              "protocol": "http",
+              "http": {
+                "method": "GET",
+                "target": "/${jndi:ldap://x}"
+              }
+            }
+          }
+        ],
+        "rules": {
+          "exploit.log4shell": {
+            "title": "Log4Shell JNDI lookup",
+            "category": "exploit",
+            "severity": "critical",
+            "cve": ["CVE-2021-44228"],
+            "attack": ["T1190"],
+            "tags": ["rce"],
+            "references": [],
+            "origin": "built-in"
+          }
+        },
+        "novelty": {
+          "source": ["192.0.2.1"],
+          "http_path": ["/.env", "/x"]
+        },
+        "bursts": [],
+        "health": {
+          "minutes": {
+            "listen": 1440
+          },
+          "starts": 0,
+          "stops": 0
+        },
+        "feeds": [],
+        "rules_version": "builtin-0123456789ab",
+        "notes": []
       }
     </script>
   </head>

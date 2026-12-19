@@ -60,6 +60,8 @@ pub enum Kind {
     Day,
     /// A month in the report time zone.
     Month,
+    /// A report's period (built when a report is, never written).
+    Report,
 }
 
 /// A segment file a summary read.
@@ -201,6 +203,9 @@ pub struct SourceRow {
     /// What the feeds said about it when the summary was built (R-013).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enrichment: Option<Enrichment>,
+    /// Its records by category (R-015).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub categories: BTreeMap<String, u64>,
 }
 
 impl SourceRow {
@@ -217,6 +222,9 @@ impl SourceRow {
             *self.ports.entry(port.clone()).or_default() += n;
         }
         self.other_ports += o.other_ports;
+        for (category, n) in &o.categories {
+            *self.categories.entry(category.clone()).or_default() += n;
+        }
         self.bound_ports();
     }
 
@@ -427,6 +435,19 @@ fn choose_samples(key: &str, samples: &mut Vec<Sample>) {
     samples.truncate(sample_limit(key));
 }
 
+/// The separator of a `cube` key's fields: a control character, which no field can hold (feed
+/// labels are cleaned of them, and the other fields are DriveBy's own names).
+pub const CUBE_SEPARATOR: char = '\u{1f}';
+/// The fields of a `cube` key, in order.
+pub const CUBE_FIELDS: [&str; 6] = [
+    "category",
+    "country",
+    "asn",
+    "port",
+    "protocol",
+    "source_type",
+];
+
 /// A TCP flow seen in the packets: was there a SYN, and did the source send anything after it?
 #[derive(Clone, Copy)]
 struct Flow {
@@ -584,6 +605,7 @@ impl Builder {
             ports: BTreeMap::new(),
             other_ports: 0,
             enrichment: None,
+            categories: BTreeMap::new(),
         });
         row.count += 1;
         row.bytes = row.bytes.saturating_add(len);
@@ -654,6 +676,48 @@ impl Builder {
         }
         if let Some(s) = self.summary.series.get_mut("category") {
             s.add(category, at, 1);
+        }
+        // The cube the report's filters recompute tables from (R-015, D-073).
+        let port = format!("{}/{}", a.fields.transport, a.fields.port);
+        let cube = [
+            category,
+            identity
+                .as_ref()
+                .and_then(|e| e.country.as_deref())
+                .unwrap_or_default(),
+            &identity
+                .as_ref()
+                .and_then(|e| e.network())
+                .unwrap_or_default(),
+            &port,
+            &a.protocol,
+            identity.as_ref().map_or("other", |e| e.primary_type()),
+        ]
+        .join(&CUBE_SEPARATOR.to_string());
+        self.dimension("cube", &cube, at, len, source);
+        if let Some(row) = self.sources.get_mut(&src.to_canonical()) {
+            *row.categories.entry(category.to_owned()).or_default() += 1;
+        }
+        // A crawler a user agent or a rule names, verified when the address is in a crawler's
+        // published range.
+        let claimed = match &family {
+            Some(Family::Ai(name, _) | Family::Crawler(name)) => Some(name.clone()),
+            _ => verdict
+                .rules
+                .iter()
+                .find(|r| r.category == crate::rules::engine::Category::Crawler)
+                .and_then(|_| a.fields.user_agent.as_deref().map(crawler_name)),
+        };
+        if let Some(name) = claimed {
+            let verified = identity
+                .as_ref()
+                .is_some_and(|e| e.types.iter().any(|t| t.starts_with("crawler:")));
+            let dimension = if verified {
+                "crawler_verified"
+            } else {
+                "crawler_unverified"
+            };
+            self.dimension(dimension, &name, at, len, source);
         }
         let mut keys = vec![category.to_owned()];
         for rule in &verdict.rules {
@@ -857,6 +921,23 @@ impl Builder {
         self.summary.sources = rows;
         self.summary
     }
+}
+
+/// A crawler's name from its user agent: the first word with "bot", "crawl", or "spider" in it
+/// (`Googlebot/2.1` → `Googlebot`), else the agent's first 40 bytes.
+fn crawler_name(agent: &str) -> String {
+    let word = agent
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.'))
+        .find(|w| {
+            let w = w.to_ascii_lowercase();
+            w.contains("bot") || w.contains("crawl") || w.contains("spider")
+        });
+    let name = word.unwrap_or(agent);
+    let mut end = name.len().min(40);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    name.get(..end).unwrap_or_default().to_owned()
 }
 
 /// Bounds every table, series, source list, and sample list.

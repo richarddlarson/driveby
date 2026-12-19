@@ -42,7 +42,10 @@ jobs:
         with:
           node-version-file: ui/.node-version
           package-manager-cache: false
-      - name: Report UI (types, lint, tests, licenses, committed bundle)
+      - name: Install the browsers for the report tests (and their system libraries)
+        working-directory: ui
+        run: npm ci --ignore-scripts --no-audit --no-fund && npx playwright install --with-deps chromium firefox webkit
+      - name: Report UI (types, lint, tests, licenses, committed bundle, browser tests)
         run: cargo xtask ui --check
       - name: systemd units (exposure at most 2.0)
         run: cargo xtask units

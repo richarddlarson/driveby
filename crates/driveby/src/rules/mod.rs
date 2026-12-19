@@ -134,7 +134,6 @@ pub struct Rule {
     /// Tags.
     pub tags: Vec<String>,
     /// Links.
-    #[expect(dead_code, reason = "the reports show them (R-015)")]
     pub references: Vec<String>,
     /// The conditions.
     pub node: Node,

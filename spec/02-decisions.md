@@ -94,6 +94,7 @@ Template:
 - [D-070](#d-070--parsers-and-protocol-identification-as-built-r-012) Parsers and protocol identification as built (R-012)
 - [D-071](#d-071--feeds-and-offline-enrichment-as-built-r-013) Feeds and offline enrichment as built (R-013)
 - [D-072](#d-072--rule-pack-classification-and-whats-new-as-built-r-014) Rule pack, classification, and what's new as built (R-014)
+- [D-073](#d-073--the-report-ui-and-driveby-report-as-built-r-015) The report UI and `driveby report` as built (R-015)
 <!-- index:end -->
 
 ---
@@ -1476,3 +1477,181 @@ Template:
   every run.
 - The owner accepted it as written (2026-12-19), the five new feeds and the category order
   included.
+
+## D-073 — The report UI and `driveby report` as built (R-015)
+- Date: 2026-12-19
+- Status: Proposed
+- Decision:
+  1. **The owner's answers (2026-12-19).**
+     - The browser tests run in Chromium, Firefox, and WebKit. Playwright downloaded the three
+       browsers (about 1.3 GB) to the development machine once; CI downloads them on each run.
+     - R-015 builds a basic `driveby report`, so the UI has real data; R-016 adds the run,
+       calendar, and rolling reports, the index, and the timers.
+     - The report offers several styles, with dark and light selectors in the page itself; dark is
+       the default.
+     - A section or table with no data is left out.
+  2. **`driveby report [PERIOD] [--standalone] [--out PATH]`** (spec 13 §2).
+     - The period defaults to `--last 24h`. Every sensor in the data folder goes into one report;
+       choosing sensors comes with R-016.
+     - It reads, for each sensor, a month or day rollup where the whole month or day is in the
+       period and its rollup exists, an hour rollup for a whole UTC hour, and segment summaries for
+       the rest. The period widens to the whole segments that overlap it.
+     - The timeline's step is the finest of 1 min, 5 min, 15 min, 1 h, 6 h, and 1 day that gives
+       at most 1,500 steps, and never finer than the summaries read (rollups of days and months
+       have hourly series).
+     - It also reads the previous period of the same length, for comparisons.
+     - It writes `<reports.dir>/custom/<from>_<to>.html` (times like `20261218T1400Z`) and the UI's
+       two files in `<reports.dir>/assets/` as `app-<12 hex>.js` and `app-<12 hex>.css`, named by
+       a SHA-256 of their content and written only if missing. With `--out`, the UI goes in
+       `assets/` beside the page. Files are written mode 0640 through a temporary file and a
+       rename, folders 0750.
+     - It prints the page's path. Exit status 1 when nothing is summarized for the period yet, 2
+       for a bad period or configuration.
+  3. **The data** (`crates/driveby/src/report/data.rs`, read by `ui/src/lib/data.ts`).
+     - The format is versioned (`schema: 1`). It holds:
+       - totals, and the previous period's;
+       - the series;
+       - every table but `source` and `cube`, as rows `[key, count, bytes, sources, first, last]`
+         with times in milliseconds;
+       - the cube;
+       - the busiest sources with their enrichment;
+       - the samples, each record once, with the lists it is in, its payload in base64, its
+         decoded fields, and its payload hash when the whole payload is kept;
+       - the matched rules' metadata, novelty, bursts, health, the feeds used, and the rule
+         pack's version.
+     - The UI checks the shape and drops a row that doesn't fit rather than the whole report. Maps
+       keyed by data are read into objects without a prototype.
+     - **The size budget** (`[reports] max_data`, 2 MB) is met by trying five levels, fullest first,
+       until one fits:
+
+       | Level | Table rows | Cube cells | Sources | Samples per list | Payload bytes per sample |
+       |---|---|---|---|---|---|
+       | 1 | 200 | 5,000 | 500 | 20 | 4,096 |
+       | 2 | 100 | 2,000 | 250 | 10 | 2,048 |
+       | 3 | 50 | 1,000 | 100 | 5 | 1,024 |
+       | 4 | 25 | 500 | 50 | 3 | 512 |
+       | 5 | 10 | 200 | 20 | 1 | 256 |
+
+       A cut report says so at the top.
+  4. **Summaries** (format still 1; older summaries read as before).
+     - A new dimension, `cube`, counts records by category, country, network, port, protocol, and
+       source type together; the key's fields are joined by U+001F, which no field can hold. Like
+       every table, it is bounded (5,000 keys a segment, 50,000 a rollup, the rest counted as
+       other).
+     - Source rows count their records by category.
+     - `crawler_verified` and `crawler_unverified` count crawlers named by a user agent or a
+       crawler rule. A crawler is verified when its address is in a crawler's published ranges;
+       otherwise it only claims to be one (spec 12 §3.7).
+  5. **Filters.** A report holds counts, not records, so each filter applies only where the data
+     answers it exactly (`ui/src/lib/filters.ts`):
+     - category, country, network, port, protocol, and source type recompute the cube's six
+       tables, the headline numbers, the map, and the Sankey diagram. A table's own filter leaves
+       its other keys in view, so values can be added. These filters also narrow the sources and
+       the samples;
+     - rule narrows the samples and the rule table;
+     - text search narrows every table's rows, the sources, and the samples;
+     - the time selection (the timeline's zoom) narrows the timeline, samples, sources, and table
+       rows seen in it. The headline counts by category within it are exact; they come from the
+       category series.
+
+     A table the cube doesn't hold says, while such a filter is on, that it counts the whole
+     period. The filters live in the URL fragment (`#category=exploit&q=wp-login`). A fragment is
+     read only as filter values, at most 20 per field and 200 characters each.
+  6. **The page and its Content Security Policy** (spec 12 §6, settled here as it asks):
+
+     ```
+     default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
+     font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none';
+     worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'
+     ```
+
+     - `'self'` lets a page load its UI from `file://` and over HTTPS. This is tested in Chromium
+       and Firefox; WebKit waits on one system library on the development machine (see the
+       roadmap).
+     - A standalone page inlines the UI. Its policy names the script and the stylesheet by
+       SHA-256 instead of `'self'`.
+     - A test checks that the bundle holds no `</script`, `<script`, NUL, or CR. Any of them would
+       end the inlined script early or change its hash as the HTML parser reads it.
+     - A standalone page is for sending, not for the viewer's folder: the viewer's header policy
+       allows only `'self'` and would block its inline script.
+     - The page also carries `<meta name="referrer" content="no-referrer">`, and a `noscript`
+       line. ECharts' tooltips draw on the canvas (`renderMode: 'richText'`).
+     - Every label a chart shows passes through one helper (`chartText`). It escapes the label
+       and breaks ECharts' rich-text markup (`{name|text}`) with a zero-width space, so a label
+       can't restyle itself.
+     - Styles set from code use the CSS object model (Svelte's `style:` directives), which the
+       policy allows; no style attribute is parsed.
+  7. **The UI** (spec 12 §3, §5).
+     - Sections, in spec 12's order, each collapsible:
+       - the tale (D-041's templates, unit-tested) and the headline numbers, with the change from
+         the previous period;
+       - the timeline: categories stacked, zoomable. An hour × weekday heatmap is added for a
+         week or more of hourly steps, and a calendar for a month or more;
+       - the world map: shaded by country, dots for the busiest sources' cities, category
+         switches; selecting a country filters by it;
+       - Who: sources, networks, countries, source types, blocklists, and cities. A source opens
+         its profile;
+       - What: category bars, the rules with severity, CVE, KEV, and ATT&CK, a Sankey diagram
+         from source type to category to port, tags, CVEs, Nuclei templates, and examples;
+       - where they knocked, Web, fingerprints, credentials, payloads, what's new, health, and
+         sources and credits.
+     - The request viewer and the source profile open in a side panel (Escape closes it; focus
+       returns). The viewer shows decoded fields, and the bytes as escaped text or hex.
+     - Tables sort, page, and export CSV. CSV text is escaped as shown, and a cell starting with
+       `=`, `+`, `-`, `@`, a tab, or a CR gets a leading `'`.
+     - **Looks.** Three styles:
+       - Dashboard: neutral cards;
+       - Console: dense, monospace headings and figures, sharp corners;
+       - Editorial: a narrow column, a serif for headings, the story first.
+
+       Each style is dark or light, and the page's header has both selectors. Dark Dashboard is
+       the default, as the page is written; the browser remembers the reader's choice in local
+       storage.
+     - **Category colors.** The eight telling categories take the eight hues of a palette checked
+       for color-vision deficiencies. They are in an order whose neighbors (as stacked) pass in
+       both modes: adjacent ΔE at least 11.8 light and 10.1 dark under simulation. The four quiet
+       categories (misdirected, benign, scan-only, unknown) are grays. A color always comes with
+       its label, and every chart has a table view.
+  8. **Dependencies** (the npm production tree passes the license check).
+     - `echarts` 6.1.0 (Apache-2.0), with `zrender` 6.1.0 (BSD-3-Clause) and `tslib` 2.3.0
+       (0BSD). Only the charts and components used are bundled.
+     - Development only: `@playwright/test` 1.66.1 (Apache-2.0) and `@axe-core/playwright`
+       4.14.1 (MPL-2.0, OSI-approved; never shipped).
+     - Country shapes: Natural Earth 1:110m Admin 0 Countries, version 5.1.2, downloaded once
+       from its GitHub repository. `ui/scripts/world.mjs` converts it into `ui/src/lib/world.json`
+       (177 countries, 149 KB, 43 KB gzipped): it checks every value, rounds coordinates to 0.1°,
+       and keys shapes by ISO code.
+     - The bundle is 965 KB, 325 KB gzipped (the budget is 1 MB gzipped).
+     - Vite now defines `process.env.NODE_ENV` as `production`. ECharts checks it, and only
+       Node.js has it.
+  9. **Tests** (spec 18 §5–6).
+     - The report corpus is an ignored test, `report_corpus`. It records synthetic traffic into a
+       data folder: research scans, SSH and Telnet logins, exploits, recon, amplification probes,
+       verified and false crawlers, unknown bytes, and strings aimed at the report in every field,
+       plus feed labels aimed at it. It installs synthetic feeds, runs `driveby run`, and writes a
+       linked, a standalone, and a deliberately cut report.
+     - Playwright opens them from `file://` and, through a server on 127.0.0.1 with an openssl
+       certificate made for the run and the viewer's headers, over HTTPS. It fails on any call to
+       the corpus's canary, any dialog, page error, console error, request off the page's origin,
+       navigation other than the fragment, CSP violation, or element the corpus could have
+       injected.
+     - It also checks that every section renders, that filters, the viewer, the profile, the
+       look, and links with filters work, and keyboard reach.
+     - axe-core checks WCAG 2.1 AA in each of the six looks (in Chromium).
+     - `cargo xtask ui` now ends with these tests, building the corpus in a new folder in the
+       system's temporary folder. The gate runs it when `ui/` or
+       `crates/driveby/src/report/` changed. `DRIVEBY_E2E_BROWSERS` picks fewer browsers. CI
+       installs the three browsers with their system libraries.
+  10. **Not yet:**
+      - per-source sparklines and an address's history on the sensor (the summaries don't keep
+        them);
+      - scans per port;
+      - names for JA4 fingerprints (no free database, D-071);
+      - payload fuzzy hashes;
+      - the LAN section (R-019);
+      - links to the previous and next periods (R-016).
+- Why: Spec 12 and the roadmap's R-015, with the owner's answers. Pre-counted data keeps a report
+  small and fast, but filters can only be exact where the counts allow. The cube makes the six
+  filters most readers want exact, and each table says when a filter doesn't apply. The policy is
+  the strictest that works from `file://` and over HTTPS, and the browser tests prove it on every
+  change to the UI or to report generation.

@@ -8,6 +8,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [svelte()],
+  // Libraries check process.env.NODE_ENV, which only Node.js has.
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   build: {
     // cargo xtask ui --check builds into a scratch folder and compares it with dist/.
     outDir: process.env.DRIVEBY_UI_OUT ?? 'dist',
