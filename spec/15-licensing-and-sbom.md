@@ -15,7 +15,10 @@ allowed option is enough). Exceptions only by a recorded decision.
   (no duplicate versions where avoidable, no wildcards), and sources (crates.io only).
 - **The report UI:** `cargo xtask ui` runs a license check over the production dependency tree of
   `ui/package-lock.json` against the same list (read from `deny.toml`, so there is one list), and
-  fails on anything else (D-050). Development-only tools
+  fails on anything else (D-050). Its production tree is Svelte (MIT), Apache ECharts
+  (Apache-2.0), ZRender (BSD-3-Clause), and tslib (0BSD) with Svelte's own dependencies (D-073);
+  every report's credits section carries ECharts' NOTICE text, since each report distributes the
+  bundle. Development-only tools
   (Vite, ESLint, Playwright) must have OSI-approved licenses but are not shipped.
 - **Bundled data:** the Natural Earth country shapes (public domain) are the only data bundled in
   the UI. The rule pack is the project's own work (MIT); rules that cite outside research link to it.

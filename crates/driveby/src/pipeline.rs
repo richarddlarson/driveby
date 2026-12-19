@@ -289,6 +289,85 @@ fn new_meta(ctx: &Context, kind: Kind, sensor: &str, start: Micros, end: Micros)
     }
 }
 
+/// The summaries that cover a period, read for a report (R-015).
+#[derive(Default)]
+pub struct Cover {
+    /// The summaries and rollups, in time order.
+    pub parts: Vec<summary::Summary>,
+    /// The coarsest series step among them.
+    pub step: Micros,
+    /// Files that could not be read.
+    pub errors: Vec<String>,
+}
+
+/// Reads what covers `[start, end)` for `sensor`, coarsest first: a month or day rollup (in `tz`)
+/// where the whole month or day is in the period and its rollup exists, an hour rollup for a
+/// whole UTC hour, and segment summaries for the rest (each segment that overlaps the period, so
+/// a report rounds out to whole segments).
+pub fn cover(data_dir: &Path, sensor: &str, start: Micros, end: Micros, tz: &TimeZone) -> Cover {
+    let mut c = Cover {
+        step: MINUTE,
+        ..Cover::default()
+    };
+    let read = |path: &Path, c: &mut Cover| -> Option<summary::Summary> {
+        match summary::read(path) {
+            Ok(s) => Some(s),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => {
+                c.errors
+                    .push(format!("{}: {e}", escape(&path.display().to_string())));
+                None
+            }
+        }
+    };
+    let mut t = start;
+    while t < end {
+        let mut whole = None;
+        for (unit, step) in [("month", HOUR), ("day", HOUR)] {
+            let Some((s, e)) = calendar(unit, t, tz) else {
+                continue;
+            };
+            if s != t || e > end {
+                continue;
+            }
+            let path = if unit == "month" {
+                month_path(data_dir, sensor, local(t, tz))
+            } else {
+                day_path(data_dir, sensor, local(t, tz))
+            };
+            if let Some(summary) = read(&path, &mut c) {
+                whole = Some((summary, e, step));
+                break;
+            }
+        }
+        if whole.is_none()
+            && t.is_multiple_of(HOUR)
+            && t + HOUR <= end
+            && let Some(summary) = read(&hour_path(data_dir, sensor, t), &mut c)
+        {
+            whole = Some((summary, t + HOUR, 5 * MINUTE));
+        }
+        if let Some((summary, next, step)) = whole {
+            c.parts.push(summary);
+            c.step = c.step.max(step);
+            t = next;
+            continue;
+        }
+        let stop = (t - t % HOUR + HOUR).min(end);
+        for path in summaries_in_hour(data_dir, sensor, t) {
+            if let Some(summary) = read(&path, &mut c)
+                && summary.meta.end > t
+                && summary.meta.start < stop
+            {
+                c.parts.push(summary);
+            }
+        }
+        t = stop;
+    }
+    c.parts.sort_by_key(|s| s.meta.start);
+    c
+}
+
 /// Reads every event of `file` into `builder` whose time is in the segment, and describes the file
 /// if it belongs to the segment. A sealed file is checked against the seal log as it is read.
 fn read_into(

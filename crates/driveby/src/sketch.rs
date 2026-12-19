@@ -437,7 +437,6 @@ impl Table {
     }
 
     /// The row for the keys not kept.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the reports read it (R-016)"))]
     pub fn other(&self) -> Option<&Row> {
         self.other.as_ref()
     }

@@ -17,6 +17,7 @@ mod novelty;
 mod period;
 mod pipeline;
 mod rawdir;
+mod report;
 mod rules;
 mod seal;
 mod show;
@@ -206,7 +207,8 @@ impl Command {
             Self::Seal | Self::Run { .. } => "R-011",
             Self::Feeds(_) => "R-013",
             Self::Rules(_) => "R-014",
-            Self::Schedule | Self::Report(_) => "R-016",
+            Self::Report(_) => "R-015",
+            Self::Schedule => "R-016",
             Self::Publish => "R-017",
             Self::Prune { .. } | Self::Reprocess { .. } => "R-018",
             Self::Firewall(_) => "R-009",
@@ -272,6 +274,14 @@ fn main() -> ExitCode {
                 filter: args.filter.as_deref(),
             };
             return with_config(&|l| dump::run(&l.config, &options));
+        }
+        Command::Report(args) => {
+            let options = report::Options {
+                request: args.period.request(),
+                standalone: args.standalone,
+                out: args.out.as_deref(),
+            };
+            return with_config(&|l| report::run(&l.config, &options));
         }
         Command::Seal => return with_config(&|l| pipeline::run(&l.config, true, false)),
         Command::Run { quiet_if_locked } => {

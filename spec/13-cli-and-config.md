@@ -26,7 +26,9 @@ driveby schedule                  A foreground loop that runs `driveby run` afte
                                   update daily (for containers, where there is no systemd timer).
 driveby seal                      Compress and verify closed segments (spec 09 §5).
 driveby report [PERIOD]           Build a report now. PERIOD is --last <duration> | --from <time> --to <time>
-                                  | --period <unit> --at <time>. Options: --standalone, --out <path>.
+                                  | --period <unit> --at <time> (default --last 24h). Options:
+                                  --standalone, --out <path>. Writes custom/<from>_<to>.html and
+                                  prints its path; exit 1 if nothing is summarized yet (D-073).
 driveby publish                   Run the publish step now.
 driveby prune [--dry-run]         Apply retention and the disk budget (spec 09 §7).
 driveby reprocess --from --to     Rebuild summaries and reports for a period with current feeds and rules.

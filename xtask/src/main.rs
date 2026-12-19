@@ -1,9 +1,13 @@
 //! Developer tasks for DriveBy (D-035), run as `cargo xtask <task>`:
 //!
-//! - `gate [--ui]`: the commit gate of spec 04, plus the report UI's checks when `ui/` changed
-//!   (or with `--ui`).
+//! - `gate [--ui]`: the commit gate of spec 04, plus the report UI's checks when `ui/` or the
+//!   report's code changed (or with `--ui`).
 //! - `ui [--check]`: the report UI's checks, then a rebuild of `ui/dist/` (D-022). With `--check`,
 //!   the build goes to a scratch folder and must match the committed `ui/dist/` byte for byte.
+//!   Then the browser tests (spec 18 §6, D-073): the report corpus is built in a new folder in
+//!   the system's temporary folder (sealing needs a no-replace rename, which some filesystems,
+//!   such as ecryptfs, lack) and Playwright opens it in Chromium, Firefox, and `WebKit`
+//!   (`DRIVEBY_E2E_BROWSERS`, such as `chromium firefox`, picks fewer).
 //! - `units`: `systemd-analyze security` on every unit in `deploy/systemd/`, which must rate each
 //!   at most [`MAX_EXPOSURE`] (spec 16 §2, spec 18 §7).
 
@@ -23,7 +27,8 @@ Usage: cargo xtask <task>
 
 Tasks:
   gate [--ui]    The commit gate (spec 04); --ui runs the UI checks even if ui/ is unchanged
-  ui [--check]   The report UI's checks and a rebuild of ui/dist/; --check verifies instead
+  ui [--check]   The report UI's checks, a rebuild of ui/dist/ (--check verifies instead), and
+                 the browser tests
   units          systemd-analyze security on deploy/systemd/*.service (exposure at most 2.0)
 ";
 
@@ -160,25 +165,27 @@ fn gate(force_ui: bool) -> Result {
     if force_ui || ui_changed(&root) {
         ui(true)?;
     } else {
-        println!("gate: ui/ is unchanged from origin/main; UI checks skipped (--ui runs them)");
+        println!(
+            "gate: ui/ and the report's code are unchanged from origin/main; UI checks skipped \
+             (--ui runs them)"
+        );
     }
     println!("gate: passed");
     Ok(())
 }
 
-/// Whether `ui/` differs from `origin/main`, in commits or in the working tree. When git can't
-/// tell (no `origin/main` yet), the answer is yes, so the checks run.
+/// What the UI checks cover: the UI, and the code that writes report pages (spec 18 §6).
+const UI_PATHS: [&str; 2] = ["ui", "crates/driveby/src/report"];
+
+/// Whether [`UI_PATHS`] differ from `origin/main`, in commits or in the working tree. When git
+/// can't tell (no `origin/main` yet), the answer is yes, so the checks run.
 fn ui_changed(root: &Path) -> bool {
-    let dirty = output(
-        root,
-        "git",
-        &["status", "--porcelain", "--untracked-files=all", "--", "ui"],
-    );
-    let committed = output(
-        root,
-        "git",
-        &["diff", "--name-only", "origin/main...HEAD", "--", "ui"],
-    );
+    let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
+    status.extend(UI_PATHS);
+    let mut diff = vec!["diff", "--name-only", "origin/main...HEAD", "--"];
+    diff.extend(UI_PATHS);
+    let dirty = output(root, "git", &status);
+    let committed = output(root, "git", &diff);
     match (dirty, committed) {
         (Some(dirty), Some(committed)) => !dirty.trim().is_empty() || !committed.trim().is_empty(),
         _ => true,
@@ -216,7 +223,52 @@ fn ui(check_only: bool) -> Result {
         run(&ui, "npm", &["run", "build"], &[])?;
         println!("ui: rebuilt ui/dist/ (commit it with the change)");
     }
+    browser_tests(&root)
+}
+
+/// Builds the report corpus with the committed UI and opens it in the browsers (spec 18 §6).
+fn browser_tests(root: &Path) -> Result {
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let fixtures = env::temp_dir().join(format!("driveby-report-fixtures-{}", std::process::id()));
+    fs::create_dir(&fixtures)
+        .map_err(|e| format!("couldn't create {}: {e}", fixtures.display()))?;
+    let result = corpus_in_browsers(root, &cargo, &fixtures);
+    let _ = fs::remove_dir_all(&fixtures);
+    result?;
+    println!("ui: the browser tests passed");
     Ok(())
+}
+
+fn corpus_in_browsers(root: &Path, cargo: &str, fixtures: &Path) -> Result {
+    let env = [("DRIVEBY_REPORT_FIXTURES", fixtures)];
+    run(
+        root,
+        cargo,
+        &[
+            "test",
+            "--locked",
+            "-p",
+            "driveby",
+            "--bin",
+            "driveby",
+            "report_corpus",
+            "--",
+            "--ignored",
+        ],
+        &env,
+    )?;
+    let mut args = vec!["playwright", "test"];
+    let browsers = env::var("DRIVEBY_E2E_BROWSERS").unwrap_or_default();
+    for browser in browsers.split_whitespace() {
+        args.extend(["--project", browser]);
+    }
+    if !browsers.trim().is_empty() {
+        println!(
+            "ui: browser tests in {} only (DRIVEBY_E2E_BROWSERS)",
+            browsers.trim()
+        );
+    }
+    run(&root.join("ui"), "npx", &args, &env)
 }
 
 /// Node.js must be the major version in `ui/.node-version` (D-044).

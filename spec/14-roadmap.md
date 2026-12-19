@@ -112,9 +112,39 @@ Found while building it:
 - 3 or fewer templates per path keeps Nuclei's generic paths (`/`, `/login`) out of the index;
 - a rule costs little: about 6 µs per HTTP record for the whole pack.
 
-**Next:** R-015 (the report UI).
+Then the owner started R-015. They chose:
+- browser tests in all three engines;
+- a basic `driveby report` now;
+- several styles with dark and light selectors in the report, dark the default;
+- sections without data hidden.
 
-Waiting on the owner: nothing.
+**R-015 is done** (D-073, accepted by the owner the same day):
+- `driveby report [PERIOD] [--standalone] [--out]`: it reads rollups where whole and segment
+  summaries for the rest, compares with the previous period, and keeps the data under its budget;
+- a summary `cube`, so the category, place, port, protocol, and source-type filters are exact;
+- the report UI: every section of spec 12 that has data, the request viewer and source profiles
+  in a side panel, filters in the URL fragment, CSV export, and three styles in dark and light;
+- the CSP settled at `script-src 'self'` (hashes for standalone pages);
+- the report corpus, and Playwright's safety, function, and axe-core tests, run by `cargo xtask ui`
+  and CI.
+
+Found while building it:
+- the minifier wrote a NUL separator as a raw byte, which broke a standalone page's script hash;
+  a test now refuses NUL, CR, and `<script` in the bundle;
+- ECharts reads `process.env.NODE_ENV`, so the build defines it;
+- the viewer's header policy would block a standalone page's inline script, so standalone pages
+  are for sending, not for the served folder;
+- ECharts' Apache-2.0 NOTICE text now travels in every report's credits;
+- sealing fails with "Invalid argument" on ecryptfs, which has no no-replace rename (the corpus
+  is now built in the temporary folder, not under `target/`). A data folder there would never
+  seal; `driveby init` and `config check` could test for it (a candidate for R-016 or later).
+
+**Next:** R-016 (report periods, the index, and scheduling).
+
+Waiting on the owner:
+- WebKit's browser tests need one system library on the development machine:
+  `sudo apt-get install libavif16`. Until then the local gate runs Chromium and Firefox
+  (`DRIVEBY_E2E_BROWSERS="chromium firefox"`), and CI runs all three.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -242,7 +272,7 @@ moves there (newest first) and is replaced by the new one.
   (`rules/scanners.yaml`), Nuclei templates, `uap-core`, `crawler-user-agents`, `ai.robots.txt`.
 
 ### R-015 — The report UI
-- **Status:** Planned. Spec 12 §3, §5–6. Every section, the request viewer, filters, the CSP settled
+- **Status:** Done (2026-12-19, D-073, accepted); with a basic `driveby report`. Spec 12 §3, §5–6. Every section, the request viewer, filters, the CSP settled
   with the browser tests, the safety test.
 
 ### R-016 — Report periods, the index, and scheduling

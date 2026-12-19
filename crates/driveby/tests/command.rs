@@ -631,3 +631,51 @@ fn a_run_classifies_and_finds_whats_new() {
     assert!(coverage.status.success());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_report_is_written_from_the_summaries() {
+    let dir = temp("report");
+    let config = write_config(&dir, &dir);
+    // Before anything is summarized there is nothing to report.
+    let empty = driveby(&config, &["report", "--last", "6h"]);
+    assert_eq!(empty.status.code(), Some(1));
+    record_past(&dir);
+    let run = driveby(&config, &["run"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let report = driveby(&config, &["report", "--last", "6h"]);
+    let stderr = String::from_utf8_lossy(&report.stderr);
+    assert!(report.status.success(), "{stderr}");
+    let path = PathBuf::from(String::from_utf8(report.stdout).unwrap().trim());
+    assert!(path.starts_with(dir.join("reports/custom")), "{path:?}");
+    let page = std::fs::read_to_string(&path).unwrap();
+    assert!(page.starts_with("<!DOCTYPE html>"));
+    assert!(page.contains("script-src 'self'"));
+    assert!(page.contains("\"schema\":1"));
+    assert!(page.contains("libssh"));
+    let assets = files_named(&dir.join("reports/assets"), "");
+    assert_eq!(assets.len(), 2, "{assets:?}");
+
+    // A standalone page carries its UI, named by hash in its policy.
+    let out = dir.join("one.html");
+    let standalone = driveby(
+        &config,
+        &[
+            "report",
+            "--last",
+            "6h",
+            "--standalone",
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    );
+    assert!(standalone.status.success());
+    let page = std::fs::read_to_string(&out).unwrap();
+    assert!(page.contains("script-src 'sha256-"));
+    assert!(!page.contains("src=\""));
+    let _ = std::fs::remove_dir_all(&dir);
+}

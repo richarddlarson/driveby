@@ -125,6 +125,12 @@ within the budgets of spec 19 §2 and that every drop is counted.
   the UI or to report generation.
 - **Accessibility:** an automated axe-core check on each section.
 
+As built (R-015, D-073 point 9): the corpus's reports come from the ignored test `report_corpus`;
+the HTTPS server is `ui/e2e/server.mjs` (127.0.0.1, an openssl certificate made for the run, the
+viewer's headers); the tests are `ui/e2e/report.spec.ts`, and axe-core checks the whole page in each
+of the six looks. `cargo xtask ui` runs them, so the gate does whenever `ui/` or
+`crates/driveby/src/report/` changes.
+
 ## 7. Packaging and deployment checks
 - `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
   units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.

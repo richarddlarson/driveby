@@ -89,15 +89,21 @@ that, tables are cut to their top rows with a note pointing to `driveby dump` or
   No other runtime dependencies without a decision. Development dependencies and the build are in
   D-049 (TypeScript 6.0, Vite 8, svelte-check, ESLint with the text-only rules, Prettier, Vitest);
   Playwright joins for the browser tests (spec 18 §6). The build is two files, `app.js` (a classic
-  script) and `app.css`.
+  script) and `app.css`. As built (R-015, D-073): ECharts 6.1 with only the charts used, axe-core
+  for the accessibility check, and Natural Earth 5.1.2 converted by `ui/scripts/world.mjs`.
 - **Look:** a clean dashboard layout with a sticky header (period, sensor, navigation to the
   previous and next period of the same kind), cards for the sections, dense but readable tables, and
   a color system that works in light and dark mode (follows the system, with a toggle). Category
-  colors are a fixed, colorblind-safe palette, always paired with labels.
+  colors are a fixed, colorblind-safe palette, always paired with labels. As built (D-073): three
+  styles (Dashboard, Console, Editorial), each dark or light, chosen in the page's header and
+  remembered by the browser; dark Dashboard is the default (the owner's choice). Previous and next
+  period links come with R-016.
 - **Interaction:** global filters (category, country, ASN, port, protocol, source type, rule, text
   search over parsed fields) apply to every section; time brushing; sortable, paginated tables with
   CSV export; deep links (the URL fragment holds the filters, so a view can be bookmarked or shared);
-  keyboard navigation; the request viewer as a side panel.
+  keyboard navigation; the request viewer as a side panel. A report holds counts, so each filter
+  applies where the counts answer it exactly: a summary's `cube` makes the first six filters exact
+  for the tables they name, and a table a filter can't narrow says so (D-073 point 5).
 - **Accessibility (N-9):** semantic HTML, every chart has a table view and an `aria-label` summary,
   contrast at WCAG AA, focus visible, no information by color alone, motion reduced when the
   system asks.
@@ -125,6 +131,9 @@ Every string in a report from traffic data is hostile. The rules:
    `connect-src 'none'`; `form-action 'none'`; `base-uri 'none'`. The exact source expressions are
    the strictest that work both from `file://` and over HTTPS in current Chromium, Firefox, and
    Safari, settled and recorded when R-015 builds them, with a browser test proving it (spec 18 §6).
+   Settled (D-073 point 6): `script-src 'self'; style-src 'self'` for linked pages, and the inlined
+   script's and stylesheet's SHA-256 hashes for a standalone page; every other fetch directive is
+   `'none'`, except `img-src 'self' data:`.
 6. **Nothing remote:** no fonts, tiles, images, or scripts from anywhere else. The system font stack
    is used.
 7. **The safety test** (spec 18 §6) opens reports built from the hostile corpus in headless browsers
