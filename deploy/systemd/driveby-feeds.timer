@@ -1,0 +1,14 @@
+# Starts driveby-feeds.service once a day at a time picked at random once per machine (so sensors
+# don't all ask the publishers at the same minute), and after a boot if a day was missed.
+[Unit]
+Description=Daily DriveBy feed downloads
+Documentation=https://github.com/richarddlarson/driveby/blob/main/spec/10-enrichment.md
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1d
+FixedRandomDelay=yes
+Persistent=true
+
+[Install]
+WantedBy=timers.target

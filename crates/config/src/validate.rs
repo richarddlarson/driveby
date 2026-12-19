@@ -398,6 +398,70 @@ fn other(config: &Config, p: &mut Problems) {
              \"9.9.9.9\", so the query doesn't come from this machine",
         );
     }
+    feeds(config, p);
+}
+
+/// The longest User-Agent or URL accepted.
+const MAX_FEED_TEXT: usize = 512;
+
+fn feeds(config: &Config, p: &mut Problems) {
+    let feeds = &config.feeds;
+    let ua = &feeds.user_agent;
+    if ua.len() > MAX_FEED_TEXT || !ua.bytes().all(|c| (0x20..0x7f).contains(&c)) {
+        p.error(
+            "feeds.user_agent",
+            format!("use at most {MAX_FEED_TEXT} printable ASCII characters"),
+        );
+    }
+    if feeds.custom.len() > 64 {
+        p.error("feeds.custom", "at most 64 feeds");
+    }
+    let mut names = BTreeSet::new();
+    for (i, feed) in feeds.custom.iter().enumerate() {
+        let key = format!("feeds.custom[{i}]");
+        let name_ok = (1..=40).contains(&feed.name.len())
+            && feed
+                .name
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+        if !name_ok {
+            p.error(
+                format!("{key}.name"),
+                "use 1 to 40 lower-case letters, digits, and \"-\"",
+            );
+        } else if !names.insert(feed.name.as_str()) {
+            p.error(format!("{key}.name"), "another custom feed has this name");
+        }
+        if !https_url(&feed.url) {
+            p.error(
+                format!("{key}.url"),
+                "use an https:// address with a host name, such as \
+                 \"https://example.org/list.txt\"",
+            );
+        }
+    }
+}
+
+/// Whether `url` is an `https://` URL with a plain host (no user, no spaces or controls).
+pub fn https_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit_once(':').map_or(authority, |(h, port)| {
+        if port.parse::<u16>().is_ok() {
+            h
+        } else {
+            authority
+        }
+    });
+    url.len() <= MAX_FEED_TEXT
+        && url.bytes().all(|c| (0x21..0x7f).contains(&c))
+        && !host.is_empty()
+        && !authority.contains('@')
+        && host
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-')
 }
 
 /// Whether an address is a public, routable one (not private, shared, loopback, or link-local).
@@ -571,6 +635,35 @@ mod tests {
             ],
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn feed_settings() {
+        let none: Vec<String> = Vec::new();
+        assert_eq!(
+            problems(
+                "[feeds]\nuser_agent = \"lab-sensor/1\"\n[[feeds.custom]]\nname = \"my-list\"\n\
+                 url = \"https://example.org/list.txt\"\nformat = \"address-list\"\nkind = \"blocklist\"\n"
+            ),
+            none
+        );
+        let found = problems(
+            "[feeds]\nuser_agent = \"a\\u0001\"\n[[feeds.custom]]\nname = \"My List\"\n\
+             url = \"http://example.org/\"\nformat = \"geofeed\"\nkind = \"cloud\"\n\
+             [[feeds.custom]]\nname = \"x\"\nurl = \"https://user@example.org/\"\n\
+             format = \"prefix-json\"\nkind = \"crawler\"\n",
+        );
+        for key in [
+            "feeds.user_agent",
+            "feeds.custom[0].name",
+            "feeds.custom[0].url",
+            "feeds.custom[1].url",
+        ] {
+            assert!(found.iter().any(|p| p.contains(key)), "{key}: {found:?}");
+        }
+        assert!(https_url("https://iplists.firehol.org:443/files/x.netset"));
+        assert!(!https_url("https://exa mple.org/"));
+        assert!(!https_url("https:///path"));
     }
 
     #[test]

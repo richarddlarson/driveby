@@ -1,6 +1,7 @@
 //! Every parser of traffic bytes in DriveBy (spec 11 §2–5, spec 05 §5): the protocol identifiers,
 //! HTTP/1.x request heads, the TLS `ClientHello` and JA4, SSH identification and HASSH, pcapng
-//! blocks and packet headers, and what payloads contain (URLs, addresses, commands).
+//! blocks and packet headers, and what payloads contain (URLs, addresses, commands); and the
+//! formats of the feeds the reporter downloads (D-071), which come from outside too.
 //!
 //! Each parser is a pure function over a byte slice: it returns a typed result or a typed error,
 //! never panics, bounds every loop and allocation by the input's length and a fixed maximum, and has
@@ -11,6 +12,7 @@
 
 mod cursor;
 pub mod extract;
+pub mod feed;
 pub mod http;
 pub mod ident;
 pub mod packet;

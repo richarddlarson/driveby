@@ -111,6 +111,7 @@ dependencies = [
  "etherparse",
  "md-5",
  "serde",
+ "serde_json",
  "sha2",
 ]
 

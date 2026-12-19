@@ -10,12 +10,14 @@ use std::io::{self, BufReader, Write};
 use std::net::IpAddr;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::Path;
+use std::sync::Arc;
 
 use driveby_record::event::{CaptureStats, CloseCounts, ListenStats, Stats};
 use driveby_record::{Event, Micros, ReadCounts};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use crate::feeds::tables::{Enrichment, Tables};
 use crate::sketch::{self, Hll, Series, Table};
 use crate::{analyze, rawdir};
 
@@ -190,10 +192,17 @@ pub struct SourceRow {
     pub ports: BTreeMap<String, u64>,
     /// Events to ports not listed.
     pub other_ports: u64,
+    /// What the feeds said about it when the summary was built (R-013).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrichment: Option<Enrichment>,
 }
 
 impl SourceRow {
     fn merge(&mut self, o: &SourceRow) {
+        // Parts merge oldest first: the newest snapshot wins.
+        if o.enrichment.is_some() {
+            self.enrichment.clone_from(&o.enrichment);
+        }
         self.count += o.count;
         self.bytes = self.bytes.saturating_add(o.bytes);
         self.first = self.first.min(o.first);
@@ -408,12 +417,17 @@ struct Flow {
     more: bool,
 }
 
+/// Addresses whose enrichment a builder remembers.
+const ENRICHED: usize = 65_536;
+
 /// Builds a summary from events and packets.
 pub struct Builder {
     summary: Summary,
     sources: HashMap<IpAddr, SourceRow>,
     flows: HashMap<(IpAddr, u16, u16), Flow>,
     flows_unfollowed: u64,
+    tables: Option<Arc<Tables>>,
+    enriched: HashMap<IpAddr, Arc<Enrichment>>,
 }
 
 impl Builder {
@@ -447,7 +461,30 @@ impl Builder {
             sources: HashMap::new(),
             flows: HashMap::new(),
             flows_unfollowed: 0,
+            tables: None,
+            enriched: HashMap::new(),
         }
+    }
+
+    /// Enriches sources with `tables` (R-013), recording the feeds' versions in the meta.
+    #[must_use]
+    pub fn with_tables(mut self, tables: Arc<Tables>) -> Builder {
+        self.summary.meta.feeds.clone_from(&tables.versions);
+        self.tables = Some(tables);
+        self
+    }
+
+    /// What the feeds say about `src` (canonical), remembered for the builder's life.
+    fn enrichment(&mut self, src: IpAddr) -> Option<Arc<Enrichment>> {
+        let tables = self.tables.as_ref()?;
+        if let Some(e) = self.enriched.get(&src) {
+            return Some(Arc::clone(e));
+        }
+        let e = Arc::new(tables.lookup(src));
+        if self.enriched.len() < ENRICHED {
+            self.enriched.insert(src, Arc::clone(&e));
+        }
+        Some(e)
     }
 
     /// The time an event counts at: a connection where it began, anything else when it happened.
@@ -502,12 +539,28 @@ impl Builder {
             last: at,
             ports: BTreeMap::new(),
             other_ports: 0,
+            enrichment: None,
         });
         row.count += 1;
         row.bytes = row.bytes.saturating_add(len);
         row.first = row.first.min(at);
         row.last = row.last.max(at);
         *row.ports.entry(port.to_owned()).or_default() += 1;
+        if let Some(e) = self.enrichment(src) {
+            if let Some(country) = &e.country {
+                self.dimension("country", country, at, len, source);
+            }
+            if let Some(place) = e.place() {
+                self.dimension("city", &place, at, len, source);
+            }
+            if let Some(network) = e.network() {
+                self.dimension("asn", &network, at, len, source);
+            }
+            self.dimension("source_type", e.primary_type(), at, len, source);
+            for list in &e.lists {
+                self.dimension("list", list, at, len, source);
+            }
+        }
     }
 
     /// Counts what the parsers found in a record.
@@ -542,8 +595,28 @@ impl Builder {
                 65..=128 => 128,
                 _ => 255,
             };
-            let fingerprint = format!("{initial}:{}:{}", tcp.window, tcp.layout());
+            let layout = tcp.layout();
+            let fingerprint = format!("{initial}:{}:{layout}", tcp.window);
             self.dimension("syn_fingerprint", &fingerprint, at, 0, source);
+            let syn = driveby_parse::feed::Syn {
+                version: if h.src.is_ipv4() { 4 } else { 6 },
+                ttl: initial,
+                window: tcp.window,
+                mss: tcp.options.iter().find_map(|o| match o {
+                    packet::TcpOption::Mss(v) => Some(*v),
+                    _ => None,
+                }),
+                scale: tcp.options.iter().find_map(|o| match o {
+                    packet::TcpOption::Ws(v) => Some(*v),
+                    _ => None,
+                }),
+                layout: &layout,
+                payload: tcp.payload_len > 0,
+            };
+            if let Some(guess) = self.tables.as_ref().and_then(|t| t.os_guess(&syn)) {
+                let guess = guess.to_owned();
+                self.dimension("os_guess", &guess, at, 0, source);
+            }
             for tell in packet::tells(&h) {
                 self.dimension("scanner_tell", tell, at, 0, source);
             }
@@ -668,7 +741,7 @@ impl Builder {
         if followed {
             self.summary.totals.syn_only_scans = Some(scans);
         }
-        let mut sources: Vec<SourceRow> = self.sources.into_values().collect();
+        let mut sources: Vec<SourceRow> = std::mem::take(&mut self.sources).into_values().collect();
         for row in &mut sources {
             row.bound_ports();
         }
@@ -676,6 +749,12 @@ impl Builder {
         self.summary.meta.built = now;
         self.summary.dimensions.retain(|_, t| !t.is_empty());
         bound(&mut self.summary, SEGMENT_KEYS);
+        // Only the rows kept get a snapshot.
+        let mut rows = std::mem::take(&mut self.summary.sources);
+        for row in &mut rows {
+            row.enrichment = self.enrichment(row.address).map(|e| (*e).clone());
+        }
+        self.summary.sources = rows;
         self.summary
     }
 }

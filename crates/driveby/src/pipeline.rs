@@ -9,6 +9,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use driveby_config::{Config, escape};
 use driveby_record::time::UtcMinute;
@@ -18,6 +19,7 @@ use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 use crate::data::{self, SegmentFile};
+use crate::feeds::tables::Tables;
 use crate::rawdir::{self, Dir};
 use crate::seal::{self, Outcome};
 use crate::summary::{self, Builder, FileMeta, Input, Kind, Meta, ReadTally};
@@ -67,6 +69,9 @@ pub struct Context {
     tz_name: String,
     version: String,
     now: Micros,
+    feeds: driveby_config::file::FeedsConfig,
+    /// The feeds, loaded when the first summary needs them.
+    tables: std::cell::OnceCell<Option<Arc<Tables>>>,
 }
 
 impl Context {
@@ -91,7 +96,21 @@ impl Context {
             tz_name: config.reports.time_zone.clone(),
             version: driveby_config::version_line("driveby"),
             now,
+            feeds: config.feeds.clone(),
+            tables: std::cell::OnceCell::new(),
         })
+    }
+
+    /// The feeds (`None` if none has been downloaded), loaded once; problems go in `run`.
+    fn tables(&self, run: &mut LastRun) -> Option<Arc<Tables>> {
+        self.tables
+            .get_or_init(|| {
+                let tables = Tables::load(&self.data_dir, &self.feeds);
+                run.errors
+                    .extend(tables.problems.iter().map(|p| format!("feed {p}")));
+                (!tables.versions.is_empty()).then(|| Arc::new(tables))
+            })
+            .clone()
     }
 
     fn state(&self, name: &str) -> PathBuf {
@@ -104,6 +123,11 @@ pub struct Lock(#[allow(dead_code, reason = "held for its lock")] File);
 
 /// Takes the run lock, or `None` if another run holds it.
 pub fn lock(data_dir: &Path) -> io::Result<Option<Lock>> {
+    lock_named(data_dir, "run.lock")
+}
+
+/// Takes `state/<name>`, or `None` if another process holds it.
+pub fn lock_named(data_dir: &Path, name: &str) -> io::Result<Option<Lock>> {
     let state = data_dir.join("state");
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -115,7 +139,7 @@ pub fn lock(data_dir: &Path) -> io::Result<Option<Lock>> {
         .truncate(false)
         .mode(0o640)
         .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
-        .open(state.join("run.lock"))?;
+        .open(state.join(name))?;
     match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => Ok(Some(Lock(file))),
         Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
@@ -340,6 +364,9 @@ fn summarize(
     );
     meta.length = Some(segment.length().label().to_owned());
     let mut builder = Builder::new(meta, MINUTE);
+    if let Some(tables) = ctx.tables(run) {
+        builder = builder.with_tables(tables);
+    }
     let mut logs = BTreeMap::new();
     let mut described = Vec::new();
     for file in files {

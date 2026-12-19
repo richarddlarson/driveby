@@ -92,6 +92,7 @@ Template:
 - [D-068](#d-068--no-apt-repository-yet-q6) No apt repository yet (Q6)
 - [D-069](#d-069--a-project-website-later-with-the-demo-report-q7) A project website later, with the demo report (Q7)
 - [D-070](#d-070--parsers-and-protocol-identification-as-built-r-012) Parsers and protocol identification as built (R-012)
+- [D-071](#d-071--feeds-and-offline-enrichment-as-built-r-013) Feeds and offline enrichment as built (R-013)
 <!-- index:end -->
 
 ---
@@ -1182,3 +1183,114 @@ Template:
   repeated URL took 33 seconds, so a sender could have slowed every run. The search now scans once
   per scheme and examines at most 4,096 candidates of each kind (11 ms for the same payload), with
   a test that keeps it so.
+
+## D-071 — Feeds and offline enrichment as built (R-013)
+- Date: 2026-12-19
+- Status: Proposed
+- Decision:
+  1. **The owner's answers (2026-12-19).** Every free feed is on by default; the User-Agent is
+     configurable (`[feeds] user_agent`) with a generic default (empty: the HTTP library's own,
+     `ureq/<version>`, which says nothing about DriveBy); a daily timer downloads what is due; and
+     each feed was downloaded once from the development machine to check its format and terms
+     (kept outside the repository, never committed). Tests use synthetic files and a fake network.
+  2. **The catalog** (`crates/driveby/src/feeds/catalog.rs`) has 33 feeds: `dbip-city`,
+     `dbip-asn`, `iptoasn`, `tor-exits`; cloud ranges `aws`, `google-cloud`, `oracle-cloud`,
+     `digitalocean`, `linode`, `cloudflare`, `cloudflare-v6`, `fastly`; crawlers `googlebot`,
+     `google-special`, `google-fetchers`, `bingbot`, `applebot`, `duckduckbot`, `gptbot`,
+     `oai-searchbot`, `chatgpt-user`, `ccbot`; blocklists `spamhaus-drop`, `spamhaus-drop-v6`,
+     `firehol-level1`, `firehol-level2`, `blocklist-de`, `cins-army`, `et-compromised`, `feodo`;
+     and `cisa-kev`, `p0f`, `oui`. Each entry has its URL, format, what it says, refresh
+     interval, minimum entries, size cap, license, and attribution. All are on except `oui`.
+     **Left out:** the JA4 database (`ja4db.com` is a web app behind a sign-in, and downloads are
+     on its paid plans; nothing free to download); Azure's ranges (the file's address changes
+     weekly and is found only through a web page); EDROP (Spamhaus merged it into DROP); and,
+     for R-014, which needs them for classification and decides their YAML and pattern
+     handling: the research-scanner ranges, Nuclei templates, `uap-core`, `crawler-user-agents`,
+     and `ai.robots.txt`. ET Open waits for Suricata (D-031).
+  3. **Findings from the downloads.** All 33 parse with no line skipped. Feodo Tracker's list
+     had 5 entries and says it was last updated in March 2026, so its minimum is 0. IEEE refuses
+     the default User-Agent (HTTP 418) and accepted one naming the project; `oui` is off by
+     default, and nothing reads MAC addresses yet (LAN context comes later). `p0f` comes from the
+     `p0f/p0f` GitHub repository (`master`), whose standing as p0f's official home isn't
+     confirmed.
+  4. **Egress** (`crates/driveby/src/egress.rs`, D-028). `fetch` takes a `SourceUrl`, which only
+     the catalog builds (from its own entries and `[[feeds.custom]]`); a `clippy.toml`
+     `disallowed-methods` list keeps every `ureq` request and client constructor out of the rest
+     of the code. HTTPS only, certificates checked against the system's CA bundle
+     (`$SSL_CERT_FILE`, then the Debian, Fedora, openSUSE, and Alpine paths), no proxy (the
+     environment's is ignored). Redirects are followed by `egress`, three at most, only to the
+     URL's own host or hosts its catalog entry lists. A body larger than the feed's cap is an
+     error. Timeouts: 30 s to connect, 60 s to the response, 20 minutes in all. `ETag` and
+     `Last-Modified` are sent back, so an unchanged file isn't downloaded again.
+  5. **Updating.** `driveby feeds update [NAME…]` takes `state/feeds.lock`. It downloads each
+     enabled feed that is due (refresh minus an hour since it was last checked; named feeds
+     always) into `feeds/<feed>/.new-<pid>/`. Gzip feeds are decompressed (at most 8 times the
+     cap, and 1 GiB). Each download is checked: it must parse, an MMDB must be the right kind
+     (City or ASN), and it must have the feed's minimum number of entries. If it matches the
+     newest version's SHA-256, it is "unchanged". Otherwise it is renamed to
+     `feeds/<feed>/<UTC time>/` with `data` and `meta.json` (URL, times, SHA-256, size, entries,
+     license, validators), and the newest two versions are kept. Monthly files (DB-IP) are
+     tried for this month, then last month. Refresh: DB-IP weekly, `p0f` and `oui` every 30
+     days, `tor-exits` every 6 hours (so at each daily run), the rest daily.
+     `driveby feeds list` shows each feed, whether it is on, its version, age, size, entries, and
+     license.
+  6. **Reading.** `driveby run` loads the feeds when its first summary needs them: the newest
+     readable version of each enabled feed. An unreadable version falls back to the one before
+     it, quietly; a feed with no readable version is an error of the run. MMDB files are read
+     into memory (mapping them would need `unsafe` outside the two `sys.rs` modules, spec 17
+     §3). Network lists are looked up by longest prefix through one hash table per prefix
+     length, and iptoasn as sorted ranges with names shared per AS, so neither `ipnet` nor a
+     prefix-trie crate is needed (both were in spec 05's plan).
+  7. **Summaries.** Each kept source row gains `enrichment`:
+     - location: country, region, city, and coordinates in hundredths of a degree;
+     - network: AS number, organization, and the AS's country of registration (iptoasn);
+     - `types`: `tor`, `crawler:<name>`, `scanner:<name>`, `cloud:<provider>`, and the cloud
+       region;
+     - `lists`: the blocklists listing it.
+
+     New dimensions:
+     - `country`, `city`, and `asn` (`AS64500 Example Hosting`);
+     - `source_type`: one type per source, in the order Tor, crawler, scanner, cloud, `other`;
+     - `list`;
+     - `os_guess`: p0f's label for each SYN, matched on version, initial TTL, MSS, window, scale,
+       option layout, and payload. p0f's quirks are not compared, because the capture's headers
+       don't carry them all.
+
+     `meta.feeds` records each feed's version. The format stays 1. A builder remembers the
+     lookups of 65,536 addresses.
+  8. **Configuration.** `[feeds]` gains `enabled` (for feeds that are off by default),
+     `user_agent` (printable ASCII, at most 512 bytes), and `[[feeds.custom]]`. A custom feed has
+     a name, an `https://` URL, a format (`address-list`, `geofeed`, or `prefix-json`), and a kind
+     (`blocklist`, `cloud`, `crawler`, or `scanner`). A custom feed named like a built-in one is
+     ignored, with a warning. Unknown names in `disabled` and `enabled` are warnings.
+  9. **Dependencies.**
+     - `ureq` 3.6 (MIT OR Apache-2.0): default features off, `rustls-no-provider`, and the ring
+       provider D-023 chose. Mozilla's roots through `webpki-roots` are not used, because
+       CDLA-Permissive-2.0 isn't on the allowed list.
+     - `maxminddb` 0.34 (ISC): default features off, no mmap.
+     - `flate2` 1.1 (MIT OR Apache-2.0): its pure-Rust `miniz_oxide` backend.
+
+     They bring `ureq-proto`, `http`, `httparse`, `bytes`, `percent-encoding`, `utf8-zero`,
+     `log`, `once_cell`, `rustls-webpki`, `subtle`, `thiserror`, `ipnetwork`, `miniz_oxide`,
+     `adler2`, `crc32fast`, and `simd-adler32`. Their licenses are MIT, Apache-2.0, ISC,
+     BSD-3-Clause, Zlib, or 0BSD, and `cargo deny` passes. The feed formats are parsed in
+     `driveby-parse` (`feed`), which adds `serde_json` there, and are fuzzed by `parse_feed`.
+  10. **systemd.** `driveby-feeds.service` runs as `driveby`, with no capabilities. It writes only
+      `feeds/` and `state/`, may open Internet sockets (the only DriveBy unit that may), and has
+      `MemoryMax=512M`; its exposure is 1.1. `driveby-feeds.timer` runs daily at a time picked once
+      per machine at random (`RandomizedDelaySec=1d`, `FixedRandomDelay=yes`), so sensors don't
+      ask the publishers at the same minute. It is `Persistent`.
+  11. **Measured** (x86_64, release build, the real downloads of 2026-12-19):
+      - loading every default feed takes 0.39 s and holds 184 MB resident, peaking at 226 MB;
+        without `dbip-city`, 84 MB;
+      - one uncached lookup takes about 8 µs;
+      - installing all 33 from a local fake network took 2.3 s.
+
+      This is within spec 19's 512 MiB for the reporter. On the smallest machines, turning off
+      `dbip-city` is the lever.
+- Why: Spec 10 §2 and §5 and the roadmap's R-013. Every lookup is local, and every request is
+  checked twice: by type, and by host before it is sent. Keeping two checked versions means a
+  publisher's bad day never empties a report. Three things in the plan didn't survive contact
+  with the sources: the JA4 database has no free download, Azure has no stable address, and
+  IEEE turns away a generic client. They are recorded here and not worked around.
+

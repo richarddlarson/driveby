@@ -4,5 +4,30 @@ allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 # Product and protocol names are words, not code.
 doc-valid-idents = ["DriveBy", "ClientHello", "ServerHello", "KEXINIT", "JavaScript", "TypeScript", "GitHub", "MaxMind", "GreyNoise", "AbuseIPDB", "IPinfo", "InternetDB", "GeoLite2", "WireGuard", ".."]
-# The disallowed methods of spec 10 §5 (egress) and spec 12 §6 arrive with the crates they name
-# (R-013, R-015): clippy rejects paths to crates the workspace doesn't use yet.
+# Only `egress` sends requests (spec 10 §5, D-028); spec 12 §6's entries arrive with the crates they
+# name (R-015): clippy rejects paths to crates the workspace doesn't use yet.
+disallowed-methods = [
+    { path = "ureq::get", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::head", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::post", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::put", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::delete", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::patch", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::options", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::trace", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::run", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::agent", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::new_with_config", reason = "only egress builds a client (spec 10 §5)" },
+    { path = "ureq::Agent::new_with_defaults", reason = "only egress builds a client (spec 10 §5)" },
+    { path = "ureq::Agent::with_parts", reason = "only egress builds a client (spec 10 §5)" },
+    { path = "ureq::Agent::get", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::head", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::post", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::put", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::delete", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::patch", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::options", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::trace", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::connect", reason = "requests go through egress::fetch (spec 10 §5)" },
+    { path = "ureq::Agent::run", reason = "requests go through egress::fetch (spec 10 §5)" },
+]

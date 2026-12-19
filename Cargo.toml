@@ -39,10 +39,14 @@ driveby-parse = { path = "crates/parse" }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 # The system's time zone database, with a bundled copy for systems without one (scratch containers).
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-always"] }
+# gzip for downloaded feeds, pure Rust (D-071).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Packet headers (Ethernet, VLAN, IPv4, IPv6, TCP, UDP, ICMP) for the reporter's parsers (D-070).
 etherparse = { version = "0.21", default-features = false, features = ["std"] }
 landlock = "0.4"
 libc = "0.2"
+# Geo and ASN databases, read into memory (no mmap: D-071).
+maxminddb = { version = "0.34", default-features = false }
 # HASSH is an MD5 (D-070).
 md-5 = { version = "0.11", default-features = false }
 proptest = { version = "1", default-features = false, features = ["std"] }
@@ -55,6 +59,8 @@ serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "signal", "sync", "time"] }
+# HTTPS for feeds, through `egress` only, with rustls on ring and the system's roots (D-071).
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
 # libzstd, built from its bundled source; no legacy formats, no dictionary builder (D-018, D-062).
 zstd = { version = "0.14", default-features = false }
 

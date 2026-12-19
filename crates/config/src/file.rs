@@ -396,12 +396,59 @@ impl Default for ReportsConfig {
     }
 }
 
-/// `[feeds]` (spec 10 §2).
+/// `[feeds]` (spec 10 §2, D-071).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct FeedsConfig {
     /// Feeds turned off.
     pub disabled: Vec<String>,
+    /// Feeds that are off by default, turned on.
+    pub enabled: Vec<String>,
+    /// The User-Agent sent with downloads; empty: the HTTP library's own, which says nothing
+    /// about DriveBy.
+    pub user_agent: String,
+    /// The owner's own feeds, in one of the built-in formats.
+    pub custom: Vec<CustomFeed>,
+}
+
+/// The format of a feed the owner adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CustomFormat {
+    /// One address or network per line, `#` comments.
+    AddressList,
+    /// A geofeed (RFC 8805).
+    Geofeed,
+    /// JSON of the shape Google publishes (`{"prefixes": [{"ipv4Prefix": …}]}`).
+    PrefixJson,
+}
+
+/// What membership in an owner's feed says about an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CustomKind {
+    /// A blocklist.
+    Blocklist,
+    /// A hosting or cloud provider.
+    Cloud,
+    /// A crawler.
+    Crawler,
+    /// A research scanner.
+    Scanner,
+}
+
+/// `[[feeds.custom]]`: a feed the owner adds.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomFeed {
+    /// Its name: lower-case letters, digits, and `-`.
+    pub name: String,
+    /// Where it is downloaded from (HTTPS only).
+    pub url: String,
+    /// Its format.
+    pub format: CustomFormat,
+    /// What membership says.
+    pub kind: CustomKind,
 }
 
 /// A keyed source's key file.
