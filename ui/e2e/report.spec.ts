@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 const FIXTURES = process.env.DRIVEBY_REPORT_FIXTURES;
 if (!FIXTURES) throw new Error('DRIVEBY_REPORT_FIXTURES is not set (cargo xtask ui sets it)');
 const REPORTS = resolve(FIXTURES, 'reports');
+const PUBLISHED = resolve(FIXTURES, 'data', 'published');
 const PORT = Number(process.env.DRIVEBY_TEST_PORT ?? 8743);
 const custom = readdirSync(join(REPORTS, 'custom')).find((n) => n.endsWith('.html'));
 if (!custom) throw new Error('the corpus has no custom report');
@@ -19,6 +20,7 @@ const PAGES = {
   'cut to budget, file://': `file://${join(REPORTS, 'cut.html')}`,
   'linked, https://': `https://127.0.0.1:${PORT}/custom/${custom}`,
   'rolling, file://': `file://${join(REPORTS, 'latest', '24h.html')}`,
+  'published, file://': `file://${join(PUBLISHED, 'latest', '24h.html')}`,
 };
 const INDEX = {
   'index, file://': `file://${join(REPORTS, 'index.html')}`,
@@ -233,6 +235,16 @@ test('a filter in the link opens filtered', async ({ page }) => {
   const watch = await open(page, `${PAGES['linked, file://']}#category=recon&q=env`);
   await expect(page.locator('.filter-chip')).toHaveCount(1);
   await expect(page.locator('input[type=search]')).toHaveValue('env');
+  await verdict(page, watch);
+});
+
+test('the published copy says what it leaves out', async ({ page }) => {
+  const watch = await open(page, PAGES['published, file://']);
+  await expect(page.locator('.overview .note').first()).toContainText('This is the published copy');
+  await expect(page.locator('#who')).toContainText('.0/24');
+  expect(await page.locator('meta[name="robots"]').getAttribute('content')).toBe(
+    'noindex, nofollow',
+  );
   await verdict(page, watch);
 });
 

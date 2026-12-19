@@ -6,6 +6,9 @@
 //!
 //! The network itself is a [`Network`]: [`Https`] in the product, a recording fake in the tests,
 //! which prove that every request goes to an allowed host.
+//!
+//! Publishing to an S3-compatible bucket (R-017, D-075) is the one other kind of request: a
+//! [`Store`] sends `PUT` and `DELETE` to the bucket the configuration names, never anywhere else.
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
@@ -50,6 +53,22 @@ pub trait Network {
     /// Sends the request; any status is a reply, not an error.
     fn get(&self, url: &str, validators: &Validators) -> Result<Reply, String>;
 }
+
+/// A bucket's network: one signed request to an `https://` URL built from the configuration.
+pub trait Store {
+    /// Sends `method` (`PUT` or `DELETE`) with `headers` and `body`; returns the status and the
+    /// start of the response body (for an error message).
+    fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> Result<(u16, String), String>;
+}
+
+/// The most of an error response kept for the message.
+const MAX_ERROR_BODY: u64 = 4096;
 
 /// Why a download failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -245,6 +264,35 @@ impl Https {
 fn header(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
     let value = response.headers().get(name)?.to_str().ok()?;
     (value.len() <= MAX_HEADER).then(|| value.to_owned())
+}
+
+impl Store for Https {
+    fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> Result<(u16, String), String> {
+        let mut request = ureq::http::Request::builder().method(method).uri(url);
+        for (name, value) in headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        let request = request.body(body.to_vec()).map_err(|e| e.to_string())?;
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the one place DriveBy sends a request to a bucket (spec 12 §7)"
+        )]
+        let response = self.agent.run(request).map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let mut text = String::new();
+        let _ = response
+            .into_body()
+            .into_reader()
+            .take(MAX_ERROR_BODY)
+            .read_to_string(&mut text);
+        Ok((status, text))
+    }
 }
 
 impl Network for Https {

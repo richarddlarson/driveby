@@ -18,6 +18,15 @@
   const payload = $derived(fromBase64(sample.payload));
   const fmt = $derived(timeFormatter(timeZone));
   const matched = $derived(sampleRules(sample));
+  const EDITS: Record<string, string> = {
+    sensor: "the sensor's address replaced",
+    credentials: 'credentials hidden',
+    links: 'links defanged',
+  };
+  const edits = $derived(
+    sample.edited.filter((e) => Object.hasOwn(EDITS, e)).map((e) => EDITS[e] ?? ''),
+  );
+  const hidden = $derived(sample.edited.includes('payload'));
   const decoded = $derived.by(() => {
     const d = { ...sample.decoded };
     delete d.protocol;
@@ -67,7 +76,12 @@
 {/if}
 
 <h3>Bytes</h3>
-{#if payload.length === 0}
+{#if edits.length > 0}
+  <p class="note" role="note">Edited for publishing: {edits.join(', ')}.</p>
+{/if}
+{#if hidden}
+  <p class="muted">The bytes are left out of published reports.</p>
+{:else if payload.length === 0}
   <p class="muted">Nothing was sent.</p>
 {:else}
   <div class="segmented" role="group" aria-label="Show the bytes as">

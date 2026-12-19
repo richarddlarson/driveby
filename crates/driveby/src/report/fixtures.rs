@@ -379,15 +379,18 @@ fn feeds(data: &Path) {
 
 fn config(dir: &Path) -> driveby_config::Config {
     let text = format!(
-        "[sensor]\nid = \"corpus\"\n[storage]\ndata_dir = \"{}\"\n[reports]\ndir = \"{}\"\n",
+        "[sensor]\nid = \"corpus\"\n[storage]\ndata_dir = \"{}\"\n[reports]\ndir = \"{}\"\n\
+         [publish]\ntarget = \"rsync\"\n[publish.rsync]\ndestination = \"{}\"\n",
         dir.join("data").display(),
-        dir.join("reports").display()
+        dir.join("reports").display(),
+        dir.join("www").display()
     );
     driveby_config::parse(text.as_bytes()).unwrap().config
 }
 
 /// Builds the corpus's reports in `$DRIVEBY_REPORT_FIXTURES`: what `driveby run` writes (the
-/// index, `periods/`, `latest/`), `reports/custom/*.html` with the UI beside them,
+/// index, `periods/`, `latest/`, and their published copies in `data/published/`, R-017),
+/// `reports/custom/*.html` with the UI beside them,
 /// `reports/standalone.html`, and `reports/cut.html` (a tiny size budget).
 #[test]
 #[ignore = "run by cargo xtask ui, for the browser tests"]

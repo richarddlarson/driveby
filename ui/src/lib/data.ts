@@ -103,6 +103,8 @@ export interface Sample {
   payload_key: string | null;
   /** What the parsers found: shown field by field, as text. */
   decoded: Record<string, unknown>;
+  /** What a published copy changed: `sensor`, `credentials`, `links`, `payload` (D-075). */
+  edited: string[];
 }
 
 export interface Rule {
@@ -498,6 +500,7 @@ function sample(value: unknown): Sample {
     cut: bool(s.cut),
     payload_key: optStr(s.payload_key),
     decoded: isRecord(s.decoded) ? s.decoded : {},
+    edited: strs(s.edited),
   };
 }
 

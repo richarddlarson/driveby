@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -751,5 +752,204 @@ fn a_run_writes_the_reports_that_are_due() {
         PathBuf::from(String::from_utf8(one.stdout).unwrap().trim()),
         reports.join(&hour)
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The data a report page embeds.
+fn page_data(page: &str) -> serde_json::Value {
+    let start = page.find("id=\"driveby-data\">").unwrap() + "id=\"driveby-data\">".len();
+    let end = start + page[start..].find("</script>").unwrap();
+    serde_json::from_str(&page[start..end]).unwrap()
+}
+
+/// Every sample's payload in a page's data, decoded.
+fn payloads(data: &serde_json::Value) -> Vec<String> {
+    use base64::Engine as _;
+    data["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(s["payload"].as_str().unwrap())
+                .unwrap();
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+        .collect()
+}
+
+/// One request carrying a password, sent to the sensor's own address.
+fn record_password(dir: &Path) {
+    let sensor = dir.join("data/raw/test1");
+    let mut writer = JsonlWriter::new(sensor, Source::Listen, SegmentLength::M5);
+    let at = now_micros() - 3 * 3_600_000_000 + 30 * 60_000_000;
+    let payload = b"GET /cgi-bin/x?u=http://192.0.2.50/a.sh HTTP/1.1\r\nHost: 198.51.100.2\r\n\
+        Authorization: Basic cm9vdDpodW50ZXIy\r\n\r\n";
+    let conn = Conn {
+        v: 1,
+        ts: at + 1_000_000,
+        seq: 0,
+        id: ConnId([99; 16]),
+        start: at,
+        end: at + 1_000_000,
+        src: "203.0.113.77".parse().unwrap(),
+        sport: 40000,
+        dst: "198.51.100.2".parse().unwrap(),
+        dport: 80,
+        orig_dport: None,
+        mode: Mode::Banner,
+        preset: Some("http".to_owned()),
+        tls: None,
+        rx: Bytes(payload.to_vec()),
+        rx_len: payload.len() as u64,
+        rx_truncated: false,
+        rx_omitted: None,
+        chunks: Vec::new(),
+        tx_len: 0,
+        replies: 0,
+        greeted: true,
+        close: Close::PeerClosed,
+    };
+    writer
+        .write(&mut Event::Conn(conn), at + 1_000_000)
+        .unwrap();
+    writer.close().unwrap();
+}
+
+/// The local report shows everything; its published copy leaves out what the defaults hide.
+fn assert_redacted(local: &str, published: &str) {
+    // The local report shows everything.
+    let data = page_data(local);
+    assert!(!local.contains("noindex"));
+    assert!(data["tables"].get("password").is_some());
+    assert!(
+        data["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["address"] == "203.0.113.77")
+    );
+    assert!(
+        payloads(&data)
+            .iter()
+            .any(|p| p.contains("cm9vdDpodW50ZXIy"))
+    );
+
+    // The published copy doesn't.
+    assert!(published.contains("<meta name=\"robots\" content=\"noindex, nofollow\">"));
+    let data = page_data(published);
+    for table in ["username", "password", "credential"] {
+        assert!(data["tables"].get(table).is_none(), "{table}");
+    }
+    let addresses: Vec<&str> = data["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["address"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        addresses,
+        ["203.0.113.0/24"],
+        "the five sources are one network"
+    );
+    assert!(!published.contains("203.0.113.77"));
+    assert!(!published.contains("198.51.100.2"), "the sensor's address");
+    let http = payloads(&data)
+        .into_iter()
+        .find(|p| p.starts_with("GET /cgi-bin"))
+        .unwrap();
+    assert!(http.contains("Host: sensor\r\n"), "{http}");
+    assert!(http.contains("Authorization: [hidden]\r\n"), "{http}");
+    assert!(http.contains("hxxp[://]192[.]0[.]2[.]50/a.sh"), "{http}");
+    let sample = data["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["port"] == 80)
+        .unwrap();
+    assert_eq!(sample["source"], "203.0.113.0/24");
+    assert_eq!(sample["destination"], "sensor");
+    assert_eq!(
+        sample["edited"],
+        serde_json::json!(["sensor", "credentials", "links"])
+    );
+    assert!(
+        data["notes"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("This is the published copy")
+    );
+}
+
+#[test]
+fn published_copies_leave_out_what_they_should() {
+    let dir = temp("publish");
+    let config = write_config(&dir, &dir);
+    let www = dir.join("www");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    writeln!(
+        text,
+        "[publish]\ntarget = \"rsync\"\n[publish.rsync]\ndestination = \"{}\"",
+        www.display()
+    )
+    .unwrap();
+    std::fs::write(&config, text).unwrap();
+    record_past(&dir);
+    record_password(&dir);
+
+    let run = driveby(&config, &["run"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let local = std::fs::read_to_string(dir.join("reports/latest/24h.html")).unwrap();
+    let published_dir = dir.join("data/published");
+    let published = std::fs::read_to_string(published_dir.join("latest/24h.html")).unwrap();
+
+    assert_redacted(&local, &published);
+    let index = std::fs::read_to_string(published_dir.join("index.html")).unwrap();
+    assert!(index.contains("noindex"));
+    assert!(!published_dir.join("custom").exists());
+
+    // Sent: the destination is the published folder.
+    let publish = driveby(&config, &["publish"]);
+    assert!(
+        publish.status.success(),
+        "{}",
+        String::from_utf8_lossy(&publish.stderr)
+    );
+    assert!(String::from_utf8_lossy(&publish.stdout).starts_with("driveby publish: rsync: "));
+    assert_eq!(
+        std::fs::read_to_string(www.join("latest/24h.html")).unwrap(),
+        published
+    );
+    assert!(www.join("index.html").is_file() && www.join("manifest.json").is_file());
+    let status = driveby(&config, &["status"]);
+    assert!(String::from_utf8_lossy(&status.stdout).contains("Last publish: "));
+
+    // New settings: every copy is made again with them.
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text = text.replace("[publish]\n", "[publish]\nsource_addresses = \"hide\"\n");
+    std::fs::write(&config, text).unwrap();
+    let again = driveby(&config, &["run"]);
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    let republished = std::fs::read_to_string(published_dir.join("latest/24h.html")).unwrap();
+    let data = page_data(&republished);
+    assert_eq!(data["sources"].as_array().unwrap().len(), 0);
+    assert!(!republished.contains("203.0.113.0/24"));
+    let hours: Vec<PathBuf> = files_named(&published_dir.join("periods"), ".html");
+    assert!(!hours.is_empty(), "the calendar reports were copied again");
+    for hour in hours {
+        assert!(
+            !std::fs::read_to_string(&hour)
+                .unwrap()
+                .contains("203.0.113.0/24")
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

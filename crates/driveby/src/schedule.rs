@@ -67,6 +67,10 @@ pub fn run(config: &Config) -> ExitCode {
         }
         if now >= run_at {
             let _ = crate::pipeline::run(config, false, true);
+            // In a container the reporter has the network: the published copies go right after.
+            if config.publish.target != driveby_config::file::PublishTarget::None {
+                let _ = crate::publish::run_command(config);
+            }
             run_at = next_run(now_micros(), segment);
             continue;
         }

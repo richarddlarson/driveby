@@ -76,6 +76,8 @@ pub struct Status {
     pub disk: Option<Disk>,
     /// The last `driveby run`.
     pub last_run: Option<RunStatus>,
+    /// The last `driveby publish` (R-017).
+    pub last_publish: Option<crate::publish::LastPublish>,
     /// What needs attention.
     pub warnings: Vec<String>,
 }
@@ -352,10 +354,28 @@ pub fn collect(config: &Config, now: SystemTime) -> Result<Status, String> {
     }
     let disk = disk(config, &mut warnings);
     let last_run = last_run(config, &mut warnings);
+    let last_publish = if config.publish.target == driveby_config::file::PublishTarget::None {
+        None
+    } else {
+        let last = crate::publish::last_publish(&config.storage.data_dir);
+        match &last {
+            None => warnings.push(
+                "publishing is on, but nothing has been published yet (`driveby publish`)"
+                    .to_owned(),
+            ),
+            Some(p) => {
+                if let Some(e) = &p.error {
+                    warnings.push(format!("the last publish failed: {}", escape(e)));
+                }
+            }
+        }
+        last
+    };
     Ok(Status {
         sensors,
         disk,
         last_run,
+        last_publish,
         warnings,
     })
 }
@@ -460,6 +480,21 @@ pub fn text(status: &Status, tz: &jiff::tz::TimeZone) -> Vec<String> {
             ));
         }
         None => lines.push("Last run: none yet (`driveby run`)".to_owned()),
+    }
+    if let Some(p) = &status.last_publish {
+        let finished = i64::try_from(p.finished)
+            .ok()
+            .and_then(|m| jiff::Timestamp::from_microsecond(m).ok())
+            .map_or_else(String::new, |t| crate::period::show(t, tz));
+        lines.push(format!(
+            "Last publish: {finished}, {}: {}",
+            escape(&p.target),
+            if p.error.is_some() {
+                "failed".to_owned()
+            } else {
+                escape(&p.done)
+            }
+        ));
     }
     if status.warnings.is_empty() {
         lines.push("No warnings.".to_owned());

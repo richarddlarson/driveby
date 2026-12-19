@@ -16,6 +16,7 @@ mod init;
 mod novelty;
 mod period;
 mod pipeline;
+mod publish;
 mod rawdir;
 mod report;
 mod rules;
@@ -72,7 +73,7 @@ enum Command {
     Seal,
     /// Build a report now
     Report(ReportArgs),
-    /// Run the publish step now
+    /// Send the published copies to the [publish] target now
     Publish,
     /// Apply retention and the disk budget
     Prune {
@@ -285,6 +286,7 @@ fn main() -> ExitCode {
             return with_config(&|l| report::run(&l.config, &options));
         }
         Command::Seal => return with_config(&|l| pipeline::run(&l.config, true, false)),
+        Command::Publish => return with_config(&|l| publish::run_command(&l.config)),
         Command::Schedule => return with_config(&|l| schedule::run(&l.config)),
         Command::Run { quiet_if_locked } => {
             return with_config(&|l| pipeline::run(&l.config, false, *quiet_if_locked));

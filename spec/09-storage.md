@@ -18,6 +18,7 @@ Everything lives under `[storage] data_dir` (default `/var/lib/driveby`):
 ├── feeds/<feed>/<version>/            # downloaded datasets (spec 10 §2)
 ├── rules/                             # the owner's local rules (spec 11 §6)
 ├── cache/                             # lookup caches (spec 10 §4)
+├── published/                         # redacted copies of the reports, sent by `driveby publish` (R-017)
 └── reports/                           # default report output (spec 12 §4)
 ```
 
@@ -217,8 +218,9 @@ database), and regenerates the affected reports. Where raw data was pruned, the 
 - `[retention] hard_limit` (default `90%`): above it, `driveby prune` deletes the oldest sealed raw
   hours until usage is below the soft limit. Summaries and rollups are never pruned automatically
   (they are small: about 1 % of raw).
-- `[retention] run_reports = "14d"`: run reports (spec 12 §2) older than this are deleted; they can
-  be regenerated from summaries. Calendar, rolling, and custom reports are kept.
+- Run reports (spec 12 §2) older than `[reports] keep_runs` (default `7d`, D-074) are deleted; they
+  can be regenerated from summaries. Calendar, rolling, and custom reports are kept. (An earlier
+  `[retention] run_reports` setting was dropped for it, D-075.)
 - The sensors' own `min_free_disk` guard (spec 06 §5) is the last line: it keeps them recording
   metadata even if pruning falls behind.
 

@@ -8,6 +8,8 @@ pub mod index;
 pub mod manifest;
 pub mod page;
 pub mod periodic;
+pub mod published;
+pub mod redact;
 
 #[cfg(test)]
 mod fixtures;
@@ -178,6 +180,8 @@ pub struct Shared {
     pub now: Micros,
     /// Problems met on the way, for the caller to print.
     pub errors: Vec<String>,
+    /// The published copies' folder and settings, when publishing is on (R-017).
+    pub publish: Option<published::Tree>,
 }
 
 impl Shared {
@@ -206,6 +210,7 @@ impl Shared {
                 .into_iter()
                 .map(|p| format!("rules: {p}"))
                 .collect(),
+            publish: published::Tree::new(config),
         })
     }
 
@@ -271,6 +276,8 @@ pub struct Job<'a> {
     pub before: Option<String>,
     /// Write nothing when nothing arrived (run reports).
     pub skip_empty: bool,
+    /// Write the local report, not only the published copy.
+    pub local: bool,
 }
 
 /// A report written.
@@ -283,7 +290,60 @@ pub struct Written {
     pub cut: bool,
 }
 
-/// Writes `job`'s report; `None` when no summary covers any of its period.
+/// Writes `page` with the UI's files: in `assets/` beside it with `--out`, in the reports
+/// folder's (`below` is the page's path in it) otherwise; inlined when `standalone`.
+fn write_page(
+    file: &Path,
+    below: Option<&str>,
+    standalone: bool,
+    title: &str,
+    json: &str,
+    noindex: bool,
+) -> Result<(), String> {
+    let assets = page::Assets::built_in();
+    let html = if standalone {
+        page::page(title, json, &page::Ui::Standalone, noindex)
+    } else {
+        let base = below.map_or_else(|| "assets/".to_owned(), |b| manifest::link(b, "assets/"));
+        let parent = file.parent().unwrap_or(Path::new("."));
+        let dir = parent.join(base.trim_end_matches('/'));
+        write_assets(&dir, &assets).map_err(|e| format!("{}: {e}", dir.display()))?;
+        page::page(
+            title,
+            json,
+            &page::Ui::Linked {
+                base: &base,
+                assets: &assets,
+            },
+            noindex,
+        )
+    };
+    write_file(file, html.as_bytes()).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// Writes the published copy of a report: the same report built again with the redaction, at
+/// the same path (`below`) in the published folder. Returns the level its data was cut to.
+fn write_published(
+    tree: &published::Tree,
+    below: &str,
+    merged: &Summary,
+    ctx: data::Context<'_>,
+    max_data: u64,
+) -> Result<usize, String> {
+    let file =
+        manifest::under(&tree.dir, below).ok_or_else(|| format!("{below}: not a report's path"))?;
+    let redaction = tree.redaction(&merged.samples);
+    let ctx = data::Context {
+        redact: Some(&redaction),
+        ..ctx
+    };
+    let (json, level) = data::build(merged, &ctx, max_data);
+    write_page(&file, Some(below), false, &ctx.title, &json, tree.noindex())?;
+    Ok(level)
+}
+
+/// Writes `job`'s report, and its published copy when publishing is on; `None` when no summary
+/// covers any of its period.
 pub fn write(shared: &mut Shared, job: &Job<'_>) -> Result<Option<Written>, String> {
     let Some(merged) = shared.gather(job.start, job.end) else {
         return Ok(None);
@@ -314,8 +374,8 @@ pub fn write(shared: &mut Shared, job: &Job<'_>) -> Result<Option<Written>, Stri
         previous: previous.as_ref(),
         rules: &shared.pack,
         feeds: &shared.feeds,
+        redact: None,
     };
-    let (json, level) = data::build(&merged, &ctx, shared.max_data);
     let (path, standalone, below) = match &job.place {
         Place::Reports { path, standalone } => {
             let file = manifest::under(&shared.dir, path)
@@ -324,25 +384,20 @@ pub fn write(shared: &mut Shared, job: &Job<'_>) -> Result<Option<Written>, Stri
         }
         Place::Out { path, standalone } => (path.to_path_buf(), *standalone, None),
     };
+    let mut level = 0;
+    if job.local {
+        let (json, at) = data::build(&merged, &ctx, shared.max_data);
+        level = at;
+        write_page(&path, below, standalone, &ctx.title, &json, false)?;
+    }
+    // The published copy (custom reports are not published).
+    if let (Some(tree), Some(below), false) = (&shared.publish, below, job.kind == "custom") {
+        let at = write_published(tree, below, &merged, ctx, shared.max_data)?;
+        if !job.local {
+            level = at;
+        }
+    }
     let assets = page::Assets::built_in();
-    let html = if standalone {
-        page::page(&ctx.title, &json, &page::Ui::Standalone)
-    } else {
-        // Beside the page with --out; in the reports folder's assets/ otherwise.
-        let base = below.map_or_else(|| "assets/".to_owned(), |b| manifest::link(b, "assets/"));
-        let parent = path.parent().unwrap_or(Path::new("."));
-        let dir = parent.join(base.trim_end_matches('/'));
-        write_assets(&dir, &assets).map_err(|e| format!("{}: {e}", dir.display()))?;
-        page::page(
-            &ctx.title,
-            &json,
-            &page::Ui::Linked {
-                base: &base,
-                assets: &assets,
-            },
-        )
-    };
-    write_file(&path, html.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
     let entry = below.map(|below| Entry {
         kind: job.kind.to_owned(),
         unit: job.unit.to_owned(),
@@ -427,6 +482,17 @@ fn asked<'a>(calendar: Option<&'a str>, period: period::Period, tz: &TimeZone) -
     }
 }
 
+/// Saves the manifest and writes the index, then brings the published folder in line.
+fn save_manifest(shared: &mut Shared, manifest: &Manifest) {
+    if let Err(e) = manifest.save(&shared.dir) {
+        shared.errors.push(format!("manifest.json: {e}"));
+    }
+    if let Err(e) = index::write(shared, manifest) {
+        shared.errors.push(format!("index.html: {e}"));
+    }
+    published::sync(shared, manifest, 0);
+}
+
 /// `driveby report`.
 pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
     let fail = |e: &str| {
@@ -492,6 +558,7 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
             .flatten(),
         place,
         skip_empty: false,
+        local: true,
     };
     let written = match write(&mut shared, &job) {
         Ok(Some(w)) => w,
@@ -509,12 +576,7 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
     };
     if let Some(entry) = written.entry {
         manifest.put(entry);
-        if let Err(e) = manifest.save(&shared.dir) {
-            shared.errors.push(format!("manifest.json: {e}"));
-        }
-        if let Err(e) = index::write(&shared, &manifest) {
-            shared.errors.push(format!("index.html: {e}"));
-        }
+        save_manifest(&mut shared, &manifest);
     }
     drop(lock);
     for e in &shared.errors {

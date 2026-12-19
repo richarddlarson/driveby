@@ -168,12 +168,27 @@ Found while building it:
 - as a container's PID 1, `driveby schedule` would ignore SIGTERM, so the compose file will set
   `init: true`.
 
-**Next:** R-017 (publishing and the viewer).
+At the owner's word, `ci-shipper` merged PR #17 once CI was green, and the owner installed
+`libavif16`, so the local gate runs all three browsers again. Then the owner asked for R-017 to
+R-019, to finish the reporting while away, with a report of the decisions at the end.
+
+**R-017 is done** (D-075, Proposed):
+- `driveby run` writes redacted copies of the run, calendar, and rolling reports to
+  `published/`, without network: the sensor's addresses become `sensor`, sources are cut to their
+  networks, credentials are masked, links defanged, and each edit is shown;
+- `driveby publish` and `driveby-publish.service` send them with rsync over SSH, git (one commit a
+  day), or S3 (DriveBy's own request signing, checked against Amazon's examples);
+- the Caddyfile for the viewer, on port 9443.
+
+Found while building it: the viewer's planned port, 8443, is one the default listener records,
+so the default moved to 9443 and `config check` warns of a clash. Caddy isn't installed here, so
+the Caddyfile is checked only by a test of its policy, and SSH publishing only up to the command
+line (rsync and git were tested against local folders).
+
+**Next:** R-018 (retention, the disk budget, and reprocessing).
 
 Waiting on the owner:
-- WebKit's browser tests need one system library on the development machine:
-  `sudo apt-get install libavif16`. Until then the local gate runs Chromium and Firefox
-  (`DRIVEBY_E2E_BROWSERS="chromium firefox"`), and CI runs all three.
+- D-075.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -310,7 +325,8 @@ moves there (newest first) and is replaced by the new one.
   index; the timers; `driveby run`'s lock.
 
 ### R-017 — Publishing and the viewer
-- **Status:** Planned. Spec 12 §7–8. rsync and git first, then S3; the Caddyfile.
+- **Status:** Done (2026-12-19, D-075, Proposed). Spec 12 §7–8. rsync, git, and S3; the
+  redacted copies; `driveby-publish.service`; the Caddyfile (port 9443).
 
 ### R-018 — Retention, the disk budget, and reprocessing
 - **Status:** Planned. Spec 09 §7, §6.

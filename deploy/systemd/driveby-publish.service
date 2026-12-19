@@ -1,0 +1,68 @@
+# driveby-publish: sends the published copies of the reports (redacted, in
+# /var/lib/driveby/published) to the [publish] target, with rsync over SSH, git, or an
+# S3-compatible bucket (spec 12 §7, D-075), started by driveby-publish.timer. driveby-run.service
+# writes those copies without any network; this unit is the one that sends them, and only to the
+# destination the configuration names. It does nothing (exit 2) while [publish] target is "none".
+[Unit]
+Description=DriveBy publish (send the published reports)
+Documentation=https://github.com/richarddlarson/driveby/blob/main/spec/12-reports.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/driveby --config /etc/driveby/driveby.toml publish
+SuccessExitStatus=2
+User=driveby
+Group=driveby
+
+# Privileges: none.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+SecureBits=noroot-locked
+
+# Files: read-only but the data folder, where the published folder is copied (as hard links,
+# which need one mount) to state/publish/ before it is sent. Keys are read from /etc/driveby/keys.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/driveby
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0027
+
+# The kernel and the rest of the system.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateIPC=yes
+RemoveIPC=yes
+KeyringMode=private
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+DevicePolicy=closed
+PrivateUsers=yes
+
+# Network: out to the publishing target (SSH or HTTPS, and name lookups); nothing listens.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+
+# rsync, git, and ssh run as child processes.
+MemoryMax=512M
+TasksMax=32
+TimeoutStartSec=30min
+LimitCORE=0
+Nice=10
+IOSchedulingClass=idle

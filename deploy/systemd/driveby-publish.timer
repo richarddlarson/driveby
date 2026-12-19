@@ -1,0 +1,13 @@
+# Starts driveby-publish.service three minutes after each 5-minute boundary, after
+# driveby-run.timer's run (at 20 seconds past) has written the reports. Enable it only when
+# [publish] target is set (spec 12 §7, D-075).
+[Unit]
+Description=DriveBy publish, every 5 minutes
+Documentation=https://github.com/richarddlarson/driveby/blob/main/spec/12-reports.md
+
+[Timer]
+OnCalendar=*:03/5:00
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

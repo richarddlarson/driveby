@@ -173,8 +173,6 @@ pub struct RetentionConfig {
     pub soft_limit: DiskAmount,
     /// Above this, prune.
     pub hard_limit: DiskAmount,
-    /// How long run reports are kept.
-    pub run_reports: Duration,
 }
 
 impl Default for RetentionConfig {
@@ -183,7 +181,6 @@ impl Default for RetentionConfig {
             raw: Keep::Forever,
             soft_limit: DiskAmount::Percent(80),
             hard_limit: DiskAmount::Percent(90),
-            run_reports: Duration(14 * 86_400_000),
         }
     }
 }
@@ -382,6 +379,8 @@ pub struct ReportsConfig {
     pub max_data: Size,
     /// How long run reports are kept (a duration such as `7d`; D-074).
     pub keep_runs: String,
+    /// The viewer's port (spec 12 §8), which the listener must not record; 0: no viewer.
+    pub viewer_port: u16,
 }
 
 impl Default for ReportsConfig {
@@ -395,6 +394,7 @@ impl Default for ReportsConfig {
             rolling: ["1h", "24h", "7d", "30d", "all"].map(String::from).to_vec(),
             max_data: Size(2_000_000),
             keep_runs: "7d".to_owned(),
+            viewer_port: 9443,
         }
     }
 }
@@ -534,7 +534,7 @@ pub enum PublishTarget {
     S3,
 }
 
-/// `[publish]` (spec 12 §7; the targets' own settings arrive with R-017).
+/// `[publish]` (spec 12 §7, D-066, D-075).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct PublishConfig {
@@ -542,12 +542,24 @@ pub struct PublishConfig {
     pub target: PublishTarget,
     /// Whether published reports hide the sensor's own address.
     pub redact_sensor: bool,
+    /// The sensor's other addresses (a public address behind NAT), hidden with `redact_sensor`.
+    pub sensor_addresses: Vec<IpAddr>,
+    /// Host names that lead to the sensor, hidden with `redact_sensor`.
+    pub sensor_names: Vec<String>,
     /// How published reports show source addresses (D-066).
     pub source_addresses: AddressDetail,
     /// Whether published reports show collected credentials.
     pub credentials: Detail,
     /// Whether published reports show payloads (always defanged).
     pub payloads: Detail,
+    /// Whether published pages ask search engines not to index them.
+    pub noindex: bool,
+    /// `[publish.rsync]`.
+    pub rsync: RsyncConfig,
+    /// `[publish.git]`.
+    pub git: GitConfig,
+    /// `[publish.s3]`.
+    pub s3: S3Config,
 }
 
 impl Default for PublishConfig {
@@ -555,9 +567,83 @@ impl Default for PublishConfig {
         PublishConfig {
             target: PublishTarget::None,
             redact_sensor: true,
+            sensor_addresses: Vec::new(),
+            sensor_names: Vec::new(),
             source_addresses: AddressDetail::Truncate,
             credentials: Detail::Hide,
             payloads: Detail::Show,
+            noindex: true,
+            rsync: RsyncConfig::default(),
+            git: GitConfig::default(),
+            s3: S3Config::default(),
+        }
+    }
+}
+
+/// `[publish.rsync]`: the published reports copied with `rsync` over SSH.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RsyncConfig {
+    /// `user@host:path`, or an absolute local path (a mounted share).
+    pub destination: String,
+    /// The SSH key used only for this (not needed for a local path).
+    pub key_file: Option<PathBuf>,
+    /// The destination's host key, as a `known_hosts` file.
+    pub known_hosts: Option<PathBuf>,
+}
+
+/// `[publish.git]`: the published reports committed to a clone and pushed.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct GitConfig {
+    /// The repository: `git@host:owner/repo.git`, `ssh://…`, or an absolute local path.
+    pub remote: String,
+    /// The branch pushed.
+    pub branch: String,
+    /// The deploy key (not needed for a local path).
+    pub key_file: Option<PathBuf>,
+    /// The host's key, as a `known_hosts` file.
+    pub known_hosts: Option<PathBuf>,
+}
+
+impl Default for GitConfig {
+    fn default() -> Self {
+        GitConfig {
+            remote: String::new(),
+            branch: "main".to_owned(),
+            key_file: None,
+            known_hosts: None,
+        }
+    }
+}
+
+/// `[publish.s3]`: the published reports uploaded to an S3-compatible bucket.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct S3Config {
+    /// The service's `https://` address, such as `https://s3.us-east-1.amazonaws.com`.
+    pub endpoint: String,
+    /// The bucket.
+    pub bucket: String,
+    /// The region the requests are signed for (`auto` for Cloudflare R2).
+    pub region: String,
+    /// A folder in the bucket, such as `reports/`; empty: the top.
+    pub prefix: String,
+    /// `https://endpoint/bucket/…` instead of `https://bucket.endpoint/…`.
+    pub path_style: bool,
+    /// A file with the access key id on its first line and the secret on its second.
+    pub key_file: Option<PathBuf>,
+}
+
+impl Default for S3Config {
+    fn default() -> Self {
+        S3Config {
+            endpoint: String::new(),
+            bucket: String::new(),
+            region: "us-east-1".to_owned(),
+            prefix: String::new(),
+            path_style: false,
+            key_file: None,
         }
     }
 }

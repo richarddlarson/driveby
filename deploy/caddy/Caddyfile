@@ -1,0 +1,54 @@
+# DriveBy's viewer (spec 12 §8, D-043, D-075): Caddy, installed by the owner, serving the reports
+# folder read-only on its own port, with HTTPS, a password, and the reports' Content Security
+# Policy as a header. DriveBy ships no web server of its own.
+#
+# Set these in Caddy's environment (for the caddy.service unit: `systemctl edit caddy`, then
+# `Environment=DRIVEBY_VIEWER_HASH=...`), or replace the placeholders below:
+#   DRIVEBY_VIEWER_HASH  the password's hash, from `caddy hash-password` (required: without it
+#                        Caddy refuses to start, so the reports are never served without one)
+#   DRIVEBY_VIEWER_USER  the user name (default driveby)
+#   DRIVEBY_VIEWER_SITE  the site's name (default localhost: a certificate from Caddy's own local
+#                        CA, for a LAN). With a public domain name that points here, remove
+#                        `tls internal` and Caddy gets a certificate from Let's Encrypt.
+#   DRIVEBY_VIEWER_PORT  the port (default 9443, `[reports] viewer_port`; `driveby config check`
+#                        warns if the listener records it)
+#
+# Caddy's user needs to read the reports folder and nothing else of DriveBy's; see spec 16 §2
+# (`setfacl`). To serve the published copies instead, change `root` to /var/lib/driveby/published.
+
+{
+	# No admin API: the configuration changes only when this file does.
+	admin off
+}
+
+{$DRIVEBY_VIEWER_SITE:localhost}:{$DRIVEBY_VIEWER_PORT:9443} {
+	tls internal
+
+	root * /var/lib/driveby/reports
+
+	# Caddy before 2.8 knows only `basicauth`; later versions also call it `basic_auth`.
+	basicauth {
+		{$DRIVEBY_VIEWER_USER:driveby} {$DRIVEBY_VIEWER_HASH}
+	}
+
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+		Cache-Control "no-cache"
+		-Server
+	}
+
+	# Reading files only: nothing else is a route.
+	@other not method GET HEAD
+	respond @other 405
+
+	file_server {
+		# The writers' temporary files, and anything else hidden.
+		hide .*
+	}
+}

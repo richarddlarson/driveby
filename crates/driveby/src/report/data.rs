@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::feeds::catalog::Feed;
 use crate::novelty::Burst;
+use crate::report::redact::Redaction;
 use crate::rules::Pack;
 use crate::sketch::{Row, Series, Table};
 use crate::summary::{CUBE_FIELDS, CUBE_SEPARATOR, Health, ReadTally, Summary, payload_key};
@@ -105,6 +106,8 @@ pub struct Context<'a> {
     pub rules: &'a Pack,
     /// The feed catalog, for credits.
     pub feeds: &'a [Feed],
+    /// What the published copy leaves out; `None` for the local report.
+    pub redact: Option<&'a Redaction>,
 }
 
 /// Where a report's navigation goes, relative to the page (R-016, D-074). The paths are ones
@@ -287,6 +290,9 @@ struct SampleOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     payload_key: Option<String>,
     decoded: serde_json::Value,
+    /// What the published copy changed (`sensor`, `credentials`, `links`, `payload`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    edited: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -357,7 +363,7 @@ struct Data<'a> {
     sources: Vec<SourceOut>,
     samples: Vec<SampleOut>,
     rules: BTreeMap<String, RuleOut>,
-    novelty: &'a BTreeMap<String, Vec<String>>,
+    novelty: std::borrow::Cow<'a, BTreeMap<String, Vec<String>>>,
     bursts: Vec<BurstOut>,
     health: HealthOut<'a>,
     feeds: Vec<FeedOut>,
@@ -454,6 +460,87 @@ fn cube(summary: &Summary, cells: usize) -> (Vec<CubeOut>, u64) {
     (out, other)
 }
 
+/// The sources as the published copy shows them: cut to their networks, which merges the rows of
+/// one network (the largest row's enrichment stands for the network), or none.
+fn redacted_sources(
+    sources: Vec<&crate::summary::SourceRow>,
+    r: &Redaction,
+) -> Vec<crate::summary::SourceRow> {
+    let mut merged: Vec<(String, crate::summary::SourceRow)> = Vec::new();
+    let mut at: BTreeMap<String, usize> = BTreeMap::new();
+    for row in sources {
+        let Some(shown) = r.source(row.address) else {
+            continue;
+        };
+        if let Some((_, m)) = at.get(&shown).and_then(|&i| merged.get_mut(i)) {
+            m.count = m.count.saturating_add(row.count);
+            m.bytes = m.bytes.saturating_add(row.bytes);
+            m.first = m.first.min(row.first);
+            m.last = m.last.max(row.last);
+            for (port, n) in &row.ports {
+                *m.ports.entry(port.clone()).or_default() += n;
+            }
+            m.other_ports = m.other_ports.saturating_add(row.other_ports);
+            for (category, n) in &row.categories {
+                *m.categories.entry(category.clone()).or_default() += n;
+            }
+        } else {
+            at.insert(shown.clone(), merged.len());
+            merged.push((shown, row.clone()));
+        }
+    }
+    merged.into_iter().map(|(_, row)| row).collect()
+}
+
+/// A table with the sensor's addresses and names replaced in its keys; keys made equal by that
+/// are merged.
+fn redacted_table(table: TableOut, r: &Redaction) -> TableOut {
+    let mut rows: Vec<RowOut> = Vec::with_capacity(table.rows.len());
+    let mut at: BTreeMap<String, usize> = BTreeMap::new();
+    for mut row in table.rows {
+        row.0 = r.text(&row.0).into_owned();
+        if let Some(m) = at.get(&row.0).and_then(|&i| rows.get_mut(i)) {
+            m.1 = m.1.saturating_add(row.1);
+            m.2 = m.2.saturating_add(row.2);
+            m.3 = m.3.max(row.3);
+            m.4 = m.4.min(row.4);
+            m.5 = m.5.max(row.5);
+        } else {
+            at.insert(row.0.clone(), rows.len());
+            rows.push(row);
+        }
+    }
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    TableOut {
+        keys: table.keys,
+        other: table.other,
+        rows,
+    }
+}
+
+fn redacted_novelty(
+    novelty: &BTreeMap<String, Vec<String>>,
+    r: &Redaction,
+) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for (dimension, keys) in novelty {
+        let shown: BTreeSet<String> = if dimension == "source" {
+            keys.iter()
+                .filter_map(|k| k.parse::<std::net::IpAddr>().ok())
+                .filter_map(|a| r.source(a))
+                .collect()
+        } else if r.drops_table(dimension) {
+            continue;
+        } else {
+            keys.iter().map(|k| r.text(k).into_owned()).collect()
+        };
+        if !shown.is_empty() {
+            out.insert(dimension.clone(), shown.into_iter().collect());
+        }
+    }
+    out
+}
+
 fn source_out(row: &crate::summary::SourceRow) -> SourceOut {
     let e = row.enrichment.as_ref();
     let mut ports: Vec<(String, u64)> = row.ports.iter().map(|(p, n)| (p.clone(), *n)).collect();
@@ -484,6 +571,47 @@ fn sample_out(
     keys: Vec<String>,
     sample: &crate::summary::Sample,
     bytes: usize,
+    redact: Option<&Redaction>,
+) -> Option<SampleOut> {
+    let Some(r) = redact else {
+        return plain_sample_out(keys, sample, bytes);
+    };
+    // The published copy: the payload edited before it is decoded, so nothing decoded from it
+    // shows what the edit took out.
+    let mut sample = sample.clone();
+    let payload = match &mut sample.event {
+        Event::Conn(c) => &mut c.rx.0,
+        Event::Dgram(d) => &mut d.data.0,
+        _ => return None,
+    };
+    let edit = r.payload(payload);
+    if let Some(b) = edit.bytes {
+        *payload = b;
+        // The hash key no longer matches what is shown.
+        sample.cut = true;
+    }
+    let mut out = plain_sample_out(keys, &sample, bytes)?;
+    if let Event::Conn(c) = &sample.event {
+        // The bytes received are what the record says, not what the edit left.
+        out.length = c.rx_len;
+    }
+    if let Event::Dgram(d) = &sample.event {
+        out.length = d.len;
+    }
+    out.cut = out.cut || !edit.what.is_empty();
+    out.source = r.source(sample.source).unwrap_or_default();
+    if !out.destination.is_empty() {
+        out.destination = r.text(&out.destination).into_owned();
+    }
+    r.json(&mut out.decoded);
+    out.edited = edit.what;
+    Some(out)
+}
+
+fn plain_sample_out(
+    keys: Vec<String>,
+    sample: &crate::summary::Sample,
+    bytes: usize,
 ) -> Option<SampleOut> {
     let b64 = base64::engine::general_purpose::STANDARD;
     let (decoded, out) = match &sample.event {
@@ -509,6 +637,7 @@ fn sample_out(
                     cut: kept.len() as u64 != c.rx_len,
                     payload_key: (whole && !payload.is_empty()).then(|| payload_key(payload)),
                     decoded: serde_json::Value::Null,
+                    edited: Vec::new(),
                 },
             )
         }
@@ -534,6 +663,7 @@ fn sample_out(
                     cut: kept.len() as u64 != d.len,
                     payload_key: (whole && !payload.is_empty()).then(|| payload_key(payload)),
                     decoded: serde_json::Value::Null,
+                    edited: Vec::new(),
                 },
             )
         }
@@ -546,7 +676,12 @@ fn sample_out(
 }
 
 /// The samples, each record once with every list it is in; at most `per_key` from each list.
-fn samples(summary: &Summary, per_key: usize, bytes: usize) -> Vec<SampleOut> {
+fn samples(
+    summary: &Summary,
+    per_key: usize,
+    bytes: usize,
+    redact: Option<&Redaction>,
+) -> Vec<SampleOut> {
     let mut by_record: BTreeMap<(u64, String), (Vec<String>, &crate::summary::Sample)> =
         BTreeMap::new();
     for (key, list) in &summary.samples {
@@ -560,7 +695,7 @@ fn samples(summary: &Summary, per_key: usize, bytes: usize) -> Vec<SampleOut> {
     }
     let mut out: Vec<SampleOut> = by_record
         .into_values()
-        .filter_map(|(keys, sample)| sample_out(keys, sample, bytes))
+        .filter_map(|(keys, sample)| sample_out(keys, sample, bytes, redact))
         .collect();
     out.sort_by_key(|s| s.time);
     out
@@ -638,7 +773,26 @@ fn at_level(summary: &Summary, ctx: &Context<'_>, level: Level, cut: bool) -> St
             .cmp(&a.count)
             .then_with(|| a.address.cmp(&b.address))
     });
+    let r = ctx.redact;
+    let sources_out: Vec<SourceOut> = match r {
+        None => sources
+            .into_iter()
+            .take(level.sources)
+            .map(source_out)
+            .collect(),
+        Some(r) => redacted_sources(sources, r)
+            .iter()
+            .take(level.sources)
+            .map(|row| SourceOut {
+                address: r.source(row.address).unwrap_or_default(),
+                ..source_out(row)
+            })
+            .collect(),
+    };
     let mut notes = Vec::new();
+    if let Some(r) = r {
+        notes.push(r.note());
+    }
     if cut {
         notes.push(format!(
             "This report was cut to fit its size budget: tables keep their top {} rows and \
@@ -686,24 +840,17 @@ fn at_level(summary: &Summary, ctx: &Context<'_>, level: Level, cut: bool) -> St
             .iter()
             .map(|(k, s)| (k.clone(), series_out(s)))
             .collect(),
-        tables: summary
-            .dimensions
-            .iter()
-            .filter(|(k, _)| !SKIP.contains(&k.as_str()))
-            .map(|(k, t)| (k.clone(), table_out(t, level.rows)))
-            .collect(),
+        tables: tables(summary, level.rows, r),
         cube_fields: CUBE_FIELDS,
         cube,
         cube_other,
-        sources: sources
-            .into_iter()
-            .take(level.sources)
-            .map(source_out)
-            .collect(),
-        samples: samples(summary, level.samples, level.sample_bytes),
+        sources: sources_out,
+        samples: samples(summary, level.samples, level.sample_bytes, r),
         rules: rules_out(summary, ctx.rules),
-        novelty: &summary.novelty,
-        bursts: summary.bursts.iter().map(burst_out).collect(),
+        novelty: r.map_or(std::borrow::Cow::Borrowed(&summary.novelty), |r| {
+            std::borrow::Cow::Owned(redacted_novelty(&summary.novelty, r))
+        }),
+        bursts: bursts(summary, r),
         health: HealthOut {
             health: &summary.health,
             read: &summary.meta.read,
@@ -713,6 +860,39 @@ fn at_level(summary: &Summary, ctx: &Context<'_>, level: Level, cut: bool) -> St
         notes,
     };
     serde_json::to_string(&data).unwrap_or_default()
+}
+
+/// The tables a report shows, each cut to `rows`.
+fn tables(summary: &Summary, rows: usize, r: Option<&Redaction>) -> BTreeMap<String, TableOut> {
+    summary
+        .dimensions
+        .iter()
+        .filter(|(k, _)| !SKIP.contains(&k.as_str()))
+        .filter(|(k, _)| !r.is_some_and(|r| r.drops_table(k)))
+        .map(|(k, t)| {
+            let table = table_out(t, rows);
+            let table = match r {
+                Some(r) => redacted_table(table, r),
+                None => table,
+            };
+            (k.clone(), table)
+        })
+        .collect()
+}
+
+fn bursts(summary: &Summary, r: Option<&Redaction>) -> Vec<BurstOut> {
+    summary
+        .bursts
+        .iter()
+        .filter(|b| !r.is_some_and(|r| r.drops_table(&b.dimension)))
+        .map(|b| {
+            let mut out = burst_out(b);
+            if let Some(r) = r {
+                out.key = r.text(&out.key).into_owned();
+            }
+            out
+        })
+        .collect()
 }
 
 fn burst_out(b: &Burst) -> BurstOut {

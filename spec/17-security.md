@@ -101,7 +101,10 @@ each a module named `sys.rs` whose every `unsafe` block has a `// SAFETY:` comme
 network only as configured) and `no_new_privs`. It starts external programs in exactly four places,
 always without a shell and with fixed arguments: `nft` (firewall, via `driveby firewall`, from a
 fixed path with an empty environment, D-060),
-`rsync`/`ssh` and `git` (publish), and `suricata` (optional). No traffic data is ever an argument.
+`rsync`/`ssh` and `git` (publish, from fixed paths with a cleared environment, run by
+`driveby-publish.service` and never by the run unit, D-075), and `suricata` (optional). No traffic
+data is ever an argument. Publishing sends only the published folder, whose copies are redacted
+when they are built (spec 12 §7).
 
 ## 4. Handling traffic data (D-039)
 - **Terminals:** one sanitizer for everything `driveby` prints (spec 13 §2).

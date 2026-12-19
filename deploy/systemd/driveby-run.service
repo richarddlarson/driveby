@@ -1,7 +1,8 @@
 # driveby-run: seals, summarizes, rolls up, and writes the reports that are due (spec 13 §2,
 # D-032, D-074), started by driveby-run.timer 20 seconds after each 5-minute boundary. It needs no
-# network: the feeds are downloaded by driveby-feeds.service, and lookups and publishing, when
-# they come (spec 10 §4, spec 12 §7), will say what this unit must allow.
+# network: the feeds are downloaded by driveby-feeds.service, and the published copies it writes
+# are sent by driveby-publish.service (spec 12 §7, D-075); lookups, when they come (spec 10 §4),
+# will say what this unit must allow.
 [Unit]
 Description=DriveBy run (seal, summarize, report)
 Documentation=https://github.com/richarddlarson/driveby/blob/main/spec/13-cli-and-config.md

@@ -141,6 +141,19 @@ R-016 (D-074) added the following:
 - A test checks that the outage is shaded and told, and axe-core checks the index in all six
   looks.
 
+R-017 (D-075) added the following:
+- The corpus is built with publishing on, and the browser tests open its published copy with the
+  same safety and section tests. One test checks that it says what it leaves out, shows sources
+  by network, and asks not to be indexed.
+- `published_copies_leave_out_what_they_should` (a command test) runs `driveby run` on a request
+  carrying a password to the sensor's own address. It checks the local report shows everything
+  and the published copy doesn't, then sends it with `driveby publish` (rsync to a local folder),
+  and checks that new settings make every copy again.
+- Unit tests: the redaction (addresses at their boundaries, defanged forms, credentials in five
+  protocols); rsync to a folder; git with a local bare repository (one commit a day, amended,
+  force-pushed); S3 signatures against Amazon's documented examples and HMAC against RFC 4231,
+  and a fake bucket that sees only changed files; the Caddyfile's CSP.
+
 ## 7. Packaging and deployment checks
 - `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
   units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.
