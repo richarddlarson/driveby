@@ -710,7 +710,7 @@ Template:
 
 ## D-053 — The record format as built: events, names, and the writer
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-18)
 - Decision: `driveby-record` (R-004) implements spec 09 §2–4 with these details. **Events** are one
   Rust type each (`conn`, `dgram`, `sensor`, `stats`, `limits`), every one refusing unknown fields;
   raw bytes are base64, connection ids 32 hex digits, addresses canonical text. Added to spec 09's
@@ -737,7 +737,7 @@ Template:
 
 ## D-054 — The configuration file as built
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-18, keeping `min_free_disk` 1 GiB and `rx_max` 4 MiB)
 - Decision: `driveby-config` (R-004) holds every section of spec 13 §3 as types that refuse unknown
   keys, the value syntaxes of spec 13 §3 (sizes as text, durations, percentages, ranges with zero
   host bits), the validation listed there, the built-in presets of spec 06 §4 (as data, with the
@@ -758,7 +758,7 @@ Template:
 
 ## D-055 — Fuzzing with cargo-fuzz in a standalone crate
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-18)
 - Decision: `fuzz/` is a `cargo-fuzz` crate outside the workspace (it needs nightly and its own
   build flags) with one target per parser of outside data, added with each parser: `record_reader`
   (any bytes: never panics, counts every line, and every event returned writes back to itself),
@@ -771,7 +771,7 @@ Template:
 
 ## D-056 — The listener as built: sockets, tasks, the writer thread, and memory
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-18)
 - Decision: `driveby-listen` (R-005) binds every socket with `rustix` before anything else runs
   (`SO_REUSEADDR`, `IPV6_V6ONLY`, non-blocking, backlog 4096), then starts a tokio runtime (features
   `net`, `rt-multi-thread`, `time`, `sync`, `macros`, and `signal`; not `io-util`: the code uses
@@ -796,7 +796,7 @@ Template:
 
 ## D-057 — Banner mode and TLS termination as built
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-18, keeping `ring`)
 - Decision: Banner mode (R-006) is a pure `Script` per connection (framing counts messages: HTTP
   heads by `\r\n\r\n`, lines by `\n`, chunks by reads; reply *n* answers message *n*, the last
   repeats, at most `max_replies`), unit-tested apart from the sockets. The first byte is looked at
@@ -820,7 +820,7 @@ Template:
 
 ## D-058 — Sensor hardening and the listener unit as built
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-18, including `UMask=0007` for the sensors)
 - Decision: `driveby-harden` (R-007) implements spec 17 §3 steps 3–6 as one call made between
   binding and starting the runtime, refusing to run with more than one thread. Choices beyond the
   spec: the account switch reads `/etc/passwd` and refuses uid or gid 0; the bounding set is emptied
@@ -851,7 +851,8 @@ Template:
 
 ## D-059 — Packet capture as built
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-18, keeping non-first fragments and IPv6 extension
+  headers dropped)
 - Decision: `driveby-capture` (R-008) follows spec 07 §2 with these choices. One packet socket per
   interface, opened with protocol 0, filtered, then bound, so nothing is queued unfiltered; the
   original length comes from `PACKET_AUXDATA` and the time from `SO_TIMESTAMP`. Interfaces are
@@ -872,8 +873,8 @@ Template:
 
 ## D-060 — All-ports mode as built: the table, its guards, and its unit
 - Date: 2026-12-18
-- Status: Proposed, except the boot unit and the refusal of hidden services, which the owner chose
-  (2026-12-18)
+- Status: Accepted (the owner, 2026-12-18; the boot unit and the refusal of hidden services were
+  the owner's choices)
 - Decision: R-009 builds spec 07 §3 with these choices. The table's rule adds `fib daddr type
   local` (only connections to this host) and runs at `priority dstnat + 10` (after other NAT, so
   Docker's published ports keep working); the script comes from `driveby_config::firewall`, so the
