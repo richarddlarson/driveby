@@ -19,8 +19,8 @@ spec 17 §3: bind everything, drop privileges, sandbox, then start accepting.
   the UDP code has no call that sends. Each socket asks the kernel for every datagram's
   destination address (`IP_PKTINFO`, `IPV6_RECVPKTINFO`) and its true length (`MSG_TRUNC`), so a
   wildcard socket records where a datagram was sent while copying only `udp_keep` bytes.
-- **The catch-all port** (`all-ports-and-capture` only, spec 07 §3): one extra TCP port (default
-  `65000`) where nftables sends every other port's connections; the listener reads
+- **The catch-all port** (bound only in `all-ports-and-capture`, spec 07 §3): one extra TCP port
+  (default `65000`) where nftables sends every other port's connections; the listener reads
   `SO_ORIGINAL_DST` and records the original destination port. A connection made straight to the
   catch-all port (not redirected) has no different original destination and is recorded as port
   65000. Its response mode is `[listen.catch_all].response` (default `banner` with presets chosen by

@@ -4,6 +4,8 @@
 //! Every command is declared here as spec 13 §2 lists it; each names the roadmap item that builds
 //! it until it exists.
 
+mod firewall;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -187,11 +189,45 @@ fn command() -> clap::Command {
     )
 }
 
+/// The configuration file: `--config`, then `$DRIVEBY_CONFIG`, then the default path.
+fn config_path(cli: &Cli) -> PathBuf {
+    cli.config
+        .clone()
+        .or_else(|| std::env::var_os(driveby_config::CONFIG_ENV).map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from(driveby_config::DEFAULT_CONFIG_PATH))
+}
+
+/// Loads the configuration, printing why it can't be used (exit code 2).
+fn load(cli: &Cli) -> Result<driveby_config::Loaded, ExitCode> {
+    match driveby_config::load(&config_path(cli)) {
+        Ok(loaded) => {
+            for warning in &loaded.warnings {
+                eprintln!("driveby: {}", driveby_config::escape(&warning.to_string()));
+            }
+            Ok(loaded)
+        }
+        Err(e) => {
+            eprintln!("driveby: {e}");
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = match Cli::from_arg_matches(&command().get_matches()) {
         Ok(cli) => cli,
         Err(error) => error.exit(),
     };
+    if let Command::Firewall(firewall) = &cli.command {
+        return match firewall {
+            FirewallCommand::Apply => match load(&cli) {
+                Ok(loaded) => firewall::apply(&loaded.config),
+                Err(code) => code,
+            },
+            FirewallCommand::Remove => firewall::remove(),
+            FirewallCommand::Show => firewall::show(),
+        };
+    }
     eprintln!(
         "driveby: this command is not built yet (roadmap {})",
         cli.command.roadmap_item()

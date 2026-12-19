@@ -55,6 +55,16 @@ far: `record_reader`, `config`, `segment_name` (R-004).
   sends traffic each rule should keep or drop, and reads the pcapng back (and with `tcpdump`,
   where installed). Systems without unprivileged user namespaces skip it, saying so; CI also runs
   it against the static build.
+- **All-ports mode (as built, D-060):** `crates/listen/tests/all_ports.rs` joins a private network
+  namespace to a second one with a veth pair, applies the table `driveby firewall apply` would
+  write (from the same code), and starts the hardened listener; a client in the second namespace
+  connects over IPv4 and IPv6 to ports nothing listens on, the listener's own port, and the
+  excluded port, and the records must show each original port and the preset chosen for it (and
+  that the seccomp filter let the lookup through). `crates/driveby/tests/firewall.rs` runs
+  `driveby firewall show`, `apply`, and `remove` in a namespace, with both guards (a listening
+  service; an SSH session in its own environment and in a parent's). Both skip without user
+  namespaces or `nft`. CI installs `nftables` and lifts Ubuntu's AppArmor restriction on
+  unprivileged user namespaces on its runners, so the namespace tests run there rather than skip.
 - **The reporter end to end:** `driveby run` over a corpus-built data folder with fixture feeds;
   golden summaries and report data compared as `insta` snapshots.
 - **Egress:** the full run with a recording fake network layer; the test fails if any request goes to

@@ -112,7 +112,9 @@ every step (D-008, D-027):
   bounded line length, tolerant of a torn last line). The writer side is part of the sensors'
   security surface and is kept minimal.
 - **`driveby-config`** defines the configuration file (spec 13 §3) with `#[serde(deny_unknown_fields)]`
-  everywhere, and the validation shared by `driveby config check` and every program at start.
+  everywhere, and the validation shared by `driveby config check` and every program at start. It
+  also writes the all-ports redirect table's script from the configuration (`firewall`, D-060),
+  pure text that only `driveby firewall` applies.
 - **`driveby-harden`** wraps the start-up sequence of every sensor (spec 17 §3): bind first, then
   drop capabilities, set `no_new_privs`, apply resource limits, apply Landlock, apply seccomp, and
   only then start reading the network. Each step's failure is fatal unless the configuration

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use driveby_config::file::{Protocol, Response};
+use driveby_config::file::{CaptureLevel, Protocol, Response};
 use driveby_config::presets::{self, Preset};
 use driveby_config::units::DiskAmount;
 use driveby_config::{Config, Loaded};
@@ -27,6 +27,9 @@ pub struct PortSettings {
     pub preset: Option<Arc<Preset>>,
     /// Whether the port may be skipped if it can't be bound.
     pub optional: bool,
+    /// Whether this is the all-ports catch-all port (spec 07 §3): its connections' presets are
+    /// chosen by the port they were sent to before the redirect.
+    pub catch_all: bool,
 }
 
 /// A UDP port.
@@ -85,6 +88,22 @@ pub struct Settings {
     pub tls_certificate: PathBuf,
     /// The TLS key.
     pub tls_key: PathBuf,
+    /// Every preset by name (the built-in ones, with the configured ones over them).
+    pub presets: BTreeMap<String, Arc<Preset>>,
+}
+
+/// The built-in presets, with the configured ones over them.
+fn all_presets(l: &driveby_config::file::ListenConfig) -> BTreeMap<String, Arc<Preset>> {
+    let mut all = presets::built_in();
+    for (name, preset) in &l.preset {
+        // Validation already proved every configured preset resolves.
+        if let Ok(preset) = preset.resolve(name) {
+            all.insert(name.clone(), preset);
+        }
+    }
+    all.into_iter()
+        .map(|(name, preset)| (name, Arc::new(preset)))
+        .collect()
 }
 
 fn to_usize(n: u64) -> usize {
@@ -96,17 +115,7 @@ impl Settings {
     pub fn new(loaded: &Loaded) -> Settings {
         let config: &Config = &loaded.config;
         let l = &config.listen;
-        let mut all_presets = presets::built_in();
-        for (name, preset) in &l.preset {
-            // Validation already proved every configured preset resolves.
-            if let Ok(preset) = preset.resolve(name) {
-                all_presets.insert(name.clone(), preset);
-            }
-        }
-        let all_presets: BTreeMap<String, Arc<Preset>> = all_presets
-            .into_iter()
-            .map(|(name, preset)| (name, Arc::new(preset)))
-            .collect();
+        let all_presets = all_presets(l);
         let mut tcp = Vec::new();
         let mut udp = Vec::new();
         let mut skipped = Vec::new();
@@ -140,6 +149,20 @@ impl Settings {
                 mode,
                 preset,
                 optional: port.optional,
+                catch_all: false,
+            });
+        }
+        if config.sensor.capture_level == CaptureLevel::AllPortsAndCapture {
+            // Validation keeps the catch-all port out of the port list and refuses emulate here.
+            tcp.push(PortSettings {
+                port: l.catch_all.port,
+                mode: match l.catch_all.response {
+                    Response::Silent => Mode::Silent,
+                    Response::Banner | Response::Emulate => Mode::Banner,
+                },
+                preset: None,
+                optional: false,
+                catch_all: true,
             });
         }
         let threads = match l.threads {
@@ -183,15 +206,25 @@ impl Settings {
             capture_level: config.sensor.capture_level.name(),
             tls_certificate: l.tls_certificate.clone(),
             tls_key: l.tls_key.clone(),
+            presets: all_presets,
         }
+    }
+
+    /// The preset for a catch-all connection that was sent to `port` (spec 06 §4).
+    pub fn preset_for(&self, port: u16) -> Option<Arc<Preset>> {
+        self.presets.get(presets::for_port(port)).cloned()
     }
 
     /// Whether any port terminates TLS, so the certificate is needed.
     pub fn needs_tls(&self) -> bool {
+        let auto = |preset: &Arc<Preset>| preset.tls == driveby_config::presets::TlsMode::Auto;
         self.tcp.iter().any(|p| {
-            p.preset
-                .as_ref()
-                .is_some_and(|preset| preset.tls == driveby_config::presets::TlsMode::Auto)
+            if p.catch_all {
+                // Any preset may be chosen, by the original port.
+                p.mode == Mode::Banner && self.presets.values().any(auto)
+            } else {
+                p.preset.as_ref().is_some_and(auto)
+            }
         })
     }
 

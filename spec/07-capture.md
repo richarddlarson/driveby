@@ -106,6 +106,37 @@ table inet driveby {
   `driveby firewall apply` step only, which the documentation runs on the host instead (spec 16 §3).
 - UDP isn't redirected: UDP is recorded by `driveby-capture` (the listener never answers UDP anyway).
 
+**As built (R-009, D-060).**
+- *The table* is what `driveby_config::firewall::Plan` writes, so the listener's tests apply exactly
+  what the command applies. It adds two conditions to the rule above: `fib daddr type local` (only
+  connections addressed to this host; traffic the host forwards for others is left alone) and
+  `priority dstnat + 10` (after other NAT, so a port another table maps, such as Docker's
+  published ports, keeps its mapping). The kept ports are every TCP `[[listen.port]]` (emulated ones
+  too), the catch-all port, and `exclude_ports`. `apply` replaces the table in one transaction
+  (`table`, `delete table`, then the new table), so applying twice leaves one rule; `remove` deletes
+  it whether or not it exists; `show` prints it, or says there is none.
+- *Guards:* `apply` refuses (exit 2), changing nothing, when the capture level isn't
+  `all-ports-and-capture`; when the SSH session it runs in (`SSH_CONNECTION`, from its own
+  environment or, since `sudo` usually clears it, the nearest parent process's) arrived on a port
+  that isn't kept; and when any service listens, on an address other than loopback, on a port that
+  isn't kept (`/proc/net/tcp` and `tcp6`), since the redirect would take it over. The message names
+  the ports.
+- *Running `nft`:* `/usr/sbin/nft` or `/sbin/nft` (never a `PATH` search), with fixed arguments
+  (`-f -`, `list tables inet`, `list table inet driveby`), an empty environment, and the script on
+  standard input. It needs `CAP_NET_ADMIN`, nothing more.
+- *At boot:* `deploy/systemd/driveby-firewall.service`, a oneshot the owner enables with this level
+  (it refuses in any other). It runs as `driveby` with `CAP_NET_ADMIN` as its only capability,
+  after `nftables.service` (whose `flush ruleset` would delete the table) and as part of it (so a
+  reload of the system's ruleset applies the table again), before the listener; stopping it
+  removes the table. Exposure 1.1.
+- *The listener* binds the catch-all port (on every address, `silent` or `banner`) only in this
+  level. For each connection on it, it reads the original destination (`SO_ORIGINAL_DST` or
+  `IP6T_SO_ORIGINAL_DST`, through `harden::sys`); a different port is `orig_dport`, and in banner
+  mode the preset is the one for that port. A connection made straight to the catch-all port, or
+  one connection tracking has no entry for, has no `orig_dport` and the preset of the catch-all
+  port itself (`generic` for 65000). Its seccomp list allows `getsockopt` only at `SOL_IP` or
+  `SOL_IPV6` with option 80.
+
 ## 4. What each level sees
 
 | Traffic | `ports-only` | `ports-and-capture` | `all-ports-and-capture` |
