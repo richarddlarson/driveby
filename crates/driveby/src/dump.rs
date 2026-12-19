@@ -8,12 +8,13 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use driveby_config::{Config, escape};
-use driveby_record::{ReadError, SegmentReader, Source};
+use driveby_parse::pcapng;
+use driveby_record::{Event, ReadError, SegmentReader, Source};
 use jiff::Timestamp;
 
 use crate::period::{self, Request};
 use crate::rawdir::{self, Dir};
-use crate::{data, show};
+use crate::{analyze, data, show};
 
 /// What `dump` was asked for.
 pub struct Options<'a> {
@@ -33,6 +34,7 @@ struct Tally {
     skipped_lines: u64,
     refused: u64,
     packets: u64,
+    bad_packet_files: u64,
 }
 
 /// The report time zone, or why it can't be used.
@@ -49,10 +51,6 @@ pub fn time_zone(config: &Config) -> Result<jiff::tz::TimeZone, String> {
 
 /// `driveby dump`.
 pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
-    if options.decode {
-        eprintln!("driveby dump: --decode comes with the protocol parsers (roadmap R-012)");
-        return ExitCode::FAILURE;
-    }
     let tz = match time_zone(config) {
         Ok(tz) => tz,
         Err(e) => {
@@ -79,7 +77,7 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
     let result = dump(
         config,
         (start, end),
-        options.json,
+        (options.json, options.decode),
         &tz,
         &mut out,
         &mut tally,
@@ -105,8 +103,15 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
     if tally.packets > 0 {
         let _ = write!(
             closing,
-            "; {} packet capture files not shown (--decode, R-012)",
+            "; {} packet capture files not shown (--decode shows them)",
             tally.packets
+        );
+    }
+    if tally.bad_packet_files > 0 {
+        let _ = write!(
+            closing,
+            "; {} packet capture files ended in a format error",
+            tally.bad_packet_files
         );
     }
     if tally.refused > 0 {
@@ -123,7 +128,7 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
 fn dump(
     config: &Config,
     (start, end): (u64, u64),
-    json: bool,
+    (json, decode): (bool, bool),
     tz: &jiff::tz::TimeZone,
     out: &mut impl Write,
     tally: &mut Tally,
@@ -151,7 +156,7 @@ fn dump(
         let files = data::between(&dir, start, end)
             .map_err(|e| in_context(&dir.display().to_string(), e))?;
         for file in files {
-            if file.name.source == Source::Capture {
+            if file.name.source == Source::Capture && !decode {
                 tally.packets += 1;
                 continue;
             }
@@ -170,6 +175,11 @@ fn dump(
                 Err(e) => return Err(in_context(&shown, e)),
             };
             tally.files += 1;
+            if file.name.source == Source::Capture {
+                packets(input, (start, end), (json, sensor.as_str()), tz, out, tally)
+                    .map_err(|e| in_context(&shown, e))?;
+                continue;
+            }
             for item in SegmentReader::new(input) {
                 let event = match item {
                     Ok(event) => event,
@@ -183,21 +193,80 @@ fn dump(
                     continue;
                 }
                 tally.events += 1;
+                let decoded = match (&event, decode) {
+                    (Event::Conn(c), true) => Some(analyze::decode_conn(c)),
+                    (Event::Dgram(d), true) => Some(analyze::decode_dgram(d)),
+                    _ => None,
+                };
                 if json {
                     let line = show::json_line(&event);
                     // `{"sensor":"<id>",` + the event's own fields; ids are [a-z0-9-] only.
+                    let fields = line
+                        .get(1..line.len().saturating_sub(1))
+                        .unwrap_or_default();
+                    let decoded = decoded.map_or_else(String::new, |d| {
+                        format!(",\"decoded\":{}", show::ascii_json(&d))
+                    });
                     writeln!(
                         out,
-                        "{{\"sensor\":\"{}\",{}",
-                        sensor.as_str(),
-                        line.get(1..).unwrap_or_default()
+                        "{{\"sensor\":\"{}\",{fields}{decoded}}}",
+                        sensor.as_str()
                     )?;
                 } else {
                     for line in show::text(&event, tz) {
                         writeln!(out, "{}  {line}", sensor.as_str())?;
                     }
+                    for line in decoded.as_ref().map_or_else(Vec::new, show::decoded) {
+                        writeln!(out, "{}  {line}", sensor.as_str())?;
+                    }
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// Prints the packets of one capture file that fall in the period.
+fn packets(
+    input: impl io::Read,
+    (start, end): (u64, u64),
+    (json, sensor): (bool, &str),
+    tz: &jiff::tz::TimeZone,
+    out: &mut impl Write,
+    tally: &mut Tally,
+) -> io::Result<()> {
+    let mut reader = pcapng::Reader::new(input);
+    while let Some(item) = reader.next_packet() {
+        let p = match item {
+            Ok(p) => p,
+            Err(pcapng::ReadError::Io(e)) => return Err(e),
+            Err(pcapng::ReadError::Format(_)) => {
+                tally.bad_packet_files += 1;
+                break;
+            }
+        };
+        if p.micros < start || p.micros >= end {
+            continue;
+        }
+        tally.events += 1;
+        if json {
+            let headers = driveby_parse::packet::parse(p.link_type, &p.data).ok();
+            let line = serde_json::json!({
+                "sensor": sensor,
+                "packet": {
+                    "ts": p.micros,
+                    "len": p.original_len,
+                    "link_type": p.link_type,
+                    "headers": headers,
+                    "tells": headers.as_ref().map(|h| match h {
+                        driveby_parse::packet::Frame::Ip(h) => driveby_parse::packet::tells(h),
+                        driveby_parse::packet::Frame::Arp => Vec::new(),
+                    }),
+                }
+            });
+            writeln!(out, "{}", show::ascii_json(&line))?;
+        } else {
+            writeln!(out, "{sensor}  {}", show::packet(&p, tz))?;
         }
     }
     Ok(())

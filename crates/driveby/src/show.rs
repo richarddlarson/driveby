@@ -48,7 +48,12 @@ pub fn escape_bytes(bytes: &[u8], limit: usize) -> Vec<String> {
 
 /// An event as one line of JSON, every character outside ASCII written as `\uXXXX`.
 pub fn json_line(event: &Event) -> String {
-    let json = serde_json::to_string(event).unwrap_or_default();
+    ascii_json(event)
+}
+
+/// A value as one line of JSON, every character outside ASCII written as `\uXXXX`.
+pub fn ascii_json<T: Serialize + ?Sized>(value: &T) -> String {
+    let json = serde_json::to_string(value).unwrap_or_default();
     let mut out = String::with_capacity(json.len());
     for c in json.chars() {
         if c.is_ascii() && !c.is_ascii_control() {
@@ -265,6 +270,126 @@ pub fn text(event: &Event, tz: &TimeZone) -> Vec<String> {
             .map(|l| format!("    | {l}")),
     );
     lines
+}
+
+/// What the parsers found in a record, as indented lines (`dump --decode`).
+pub fn decoded(d: &crate::analyze::Decoded) -> Vec<String> {
+    let mut lines = vec![format!("    protocol {}", escape(&d.protocol))];
+    if let Some(h) = &d.tls {
+        let mut line = format!("    tls ja4 {}", escape(&h.ja4));
+        if let Some(sni) = &h.sni {
+            let _ = write!(line, "  sni {}", escape(sni));
+        }
+        if !h.alpn.is_empty() {
+            let alpn: Vec<String> = h.alpn.iter().map(|a| escape(a)).collect();
+            let _ = write!(line, "  alpn {}", alpn.join(","));
+        }
+        lines.push(line);
+    }
+    if let Some(r) = &d.http {
+        let mut line = format!(
+            "    http {} {} {}",
+            escape(&r.method),
+            escape(&r.target),
+            escape(&r.version)
+        );
+        for (name, value) in [("host", &r.host), ("user-agent", &r.user_agent)] {
+            if let Some(value) = value {
+                let _ = write!(line, "  {name} {}", escape(value));
+            }
+        }
+        let _ = write!(line, "  headers {} ({})", r.headers.len(), r.header_order);
+        lines.push(line);
+        if let Some(c) = &r.basic {
+            lines.push(format!(
+                "    basic auth user {} password {}",
+                escape(&c.user),
+                escape(&c.password)
+            ));
+        }
+    }
+    if let Some(s) = &d.ssh {
+        let mut line = format!("    ssh {}", escape(&s.client.identification));
+        if let Some(hassh) = &s.hassh {
+            let _ = write!(line, "  hassh {hassh}");
+        }
+        lines.push(line);
+    }
+    let f = &d.found;
+    for url in &f.urls {
+        lines.push(format!("    url {}", escape(url)));
+    }
+    for command in &f.commands {
+        lines.push(format!("    command {}", escape(command)));
+    }
+    if !f.addresses.is_empty() {
+        let addresses: Vec<String> = f.addresses.iter().map(ToString::to_string).collect();
+        lines.push(format!("    addresses {}", addresses.join(" ")));
+    }
+    if !f.markers.is_empty() {
+        lines.push(format!("    markers {}", f.markers.join(" ")));
+    }
+    lines
+}
+
+/// A captured packet as one line (`dump --decode`).
+pub fn packet(p: &driveby_parse::pcapng::Packet, tz: &TimeZone) -> String {
+    use driveby_parse::packet::{self, Frame, Transport};
+    let at = time(p.micros, tz);
+    let frame = match packet::parse(p.link_type, &p.data) {
+        Ok(Frame::Ip(h)) => h,
+        Ok(Frame::Arp) => return format!("{at}  packet arp  {} B", p.original_len),
+        Err(e) => return format!("{at}  packet ({e})  {} B", p.original_len),
+    };
+    let ends = |port: Option<(u16, u16)>| match port {
+        Some((s, d)) => format!("{}:{s} -> {}:{d}", frame.src, frame.dst),
+        None => format!("{} -> {}", frame.src, frame.dst),
+    };
+    let mut line = match &frame.transport {
+        Transport::Tcp(t) => {
+            let mut flags = String::new();
+            for (set, c) in [
+                (t.syn, 'S'),
+                (t.ack, '.'),
+                (t.fin, 'F'),
+                (t.rst, 'R'),
+                (t.psh, 'P'),
+            ] {
+                if set {
+                    flags.push(c);
+                }
+            }
+            let mut line = format!(
+                "{at}  packet tcp  {} [{flags}] win {}",
+                ends(Some((t.sport, t.dport))),
+                t.window
+            );
+            if !t.options.is_empty() {
+                let _ = write!(line, " opts {}", t.layout());
+            }
+            line
+        }
+        Transport::Udp { sport, dport, .. } => {
+            format!("{at}  packet udp  {}", ends(Some((*sport, *dport))))
+        }
+        Transport::Icmp { kind, code } => {
+            format!("{at}  packet icmp {}  type {kind} code {code}", ends(None))
+        }
+        Transport::Other(n) => format!("{at}  packet ip/{n}  {}", ends(None)),
+    };
+    let _ = write!(line, "  ttl {}", frame.ttl);
+    if let Some(id) = frame.ip_id {
+        let _ = write!(line, " id {id}");
+    }
+    if frame.fragment {
+        line.push_str(" fragment");
+    }
+    let tells = packet::tells(&frame);
+    if !tells.is_empty() {
+        let _ = write!(line, "  tells {}", tells.join(","));
+    }
+    let _ = write!(line, "  {} B", p.original_len);
+    line
 }
 
 #[cfg(test)]

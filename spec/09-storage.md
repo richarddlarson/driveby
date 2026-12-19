@@ -186,7 +186,10 @@ totals' has precision 14. Hour rollups are built once an hour has passed and eve
 is summarized. Days come from hours (and from summaries for part hours in zones a half or quarter
 hour from UTC); months come from days. Series steps are 1 minute in summaries, 5 minutes in hours,
 and 1 hour in days and months. Files are zstd-compressed JSON, written through a temporary file
-and a rename.
+and a rename. **R-012 (D-070)** added the protocol (a dimension and a series), the fields the
+parsers read (JA4, HTTP method, path, host, header order, user-agent, Basic credentials, SSH client,
+HASSH, URLs defanged, a port's unexpected protocol), and from the packets SYN fingerprints, scanner
+tells, scanned ports, and `syn_only_scans`; the format stayed 1.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period
 from raw data with the current feeds and rules (for example after adding a key for a better geo

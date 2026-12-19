@@ -54,6 +54,15 @@ and the preset) is compared with what was actually spoken; mismatches are intere
 | Telnet, FTP, SMTP, Redis, MySQL, … | the lines or commands sent, and credentials in the protocol's own fields | — |
 | TCP/IP (from capture) | TTL, window, MSS, options order, IP ID | p0f-style OS guess; scanner-tool tells |
 
+**As built (R-012, D-070).** `driveby-parse` identifies 35 protocols (TLS and SSL 2.0, HTTP/1.x and
+HTTP/2, HTTP `CONNECT`, RTSP, SSDP, SIP, SSH, RDP, S7, SMB 1 and 2/3, Telnet, Redis, memcached over
+TCP and UDP, MySQL, PostgreSQL, MSSQL, MongoDB, VNC, DNS over UDP and TCP, NTP including mode 7,
+SNMP, CoAP, MQTT, AMQP, Modbus/TCP, BACnet, DNP3, ADB, SOCKS 4 and 5, JDWP, SMTP) and parsers for
+HTTP request heads, the TLS `ClientHello` with JA4, SSH with HASSH, pcapng, packet headers with
+scanner tells (ZMap's and masscan's IP ids, SYNs without options), and payload extraction. JA4 and
+HASSH match their authors' published examples. Not yet: the RDP cookie and SMB fields, the p0f OS
+guess and user-agent families (R-013), fuzzy hashes and the join of §3 (R-014).
+
 Payload analysis on every protocol: decode common encodings where obvious (URL encoding, base64 in
 known places, `${jndi:…}` forms), extract **URLs, IP addresses, domains, and shell commands**
 (`wget`, `curl`, `tftp`, `busybox`, `chmod`, `sh`), and hash the payload (SHA-256 and a fuzzy hash

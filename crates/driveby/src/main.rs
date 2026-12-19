@@ -5,6 +5,7 @@
 //! it until it exists.
 
 mod accounts;
+mod analyze;
 mod configure;
 mod data;
 mod dump;
