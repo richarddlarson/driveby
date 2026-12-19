@@ -9,6 +9,8 @@ mod analyze;
 mod configure;
 mod data;
 mod dump;
+mod egress;
+mod feeds;
 mod firewall;
 mod init;
 mod period;
@@ -269,6 +271,10 @@ fn main() -> ExitCode {
         Command::Run { quiet_if_locked } => {
             return with_config(&|l| pipeline::run(&l.config, false, *quiet_if_locked));
         }
+        Command::Feeds(FeedsCommand::Update { names }) => {
+            return with_config(&|l| feeds::run_update(&l.config, names));
+        }
+        Command::Feeds(FeedsCommand::List) => return with_config(&|l| feeds::run_list(&l.config)),
         Command::Firewall(firewall) => {
             return match firewall {
                 FirewallCommand::Apply => with_config(&|l| firewall::apply(&l.config)),

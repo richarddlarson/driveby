@@ -154,6 +154,13 @@ max_data = "2MB"
 
 [feeds]
 disabled = []                        # feed names from `driveby feeds list`
+enabled = []                         # feeds that are off by default, such as "oui"
+user_agent = ""                      # sent with downloads; empty: the HTTP library's own
+# [[feeds.custom]]                   # your own list: address-list, geofeed, or prefix-json
+# name = "my-list"                   # kind: blocklist, cloud, crawler, or scanner
+# url = "https://example.org/list.txt"
+# format = "address-list"
+# kind = "blocklist"
 
 [lookups]
 rdap = true                          # spec 10 §4

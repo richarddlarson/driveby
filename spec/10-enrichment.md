@@ -45,6 +45,25 @@ The catalog of feeds (names, URLs, parsers, checks, licenses) is compiled into t
 choosing one of the built-in formats (MMDB, CIDR list, JSON ranges of a known shape) with a URL in
 the configuration (which `egress` then allowlists, §5).
 
+**As built (R-013, D-071).**
+- **The catalog** has the 33 feeds D-071 lists, all on by default except `oui`.
+- **Left out:**
+  - the JA4 database, which has no free download;
+  - Azure's ranges, which have no stable address;
+  - EDROP, which is now part of DROP.
+- **Waiting for R-014:** the research-scanner ranges, Nuclei templates, `uap-core`,
+  `crawler-user-agents`, and `ai.robots.txt`. They feed classification.
+- **Owner's feeds:** `[[feeds.custom]]` adds a feed in the `address-list`, `geofeed`, or
+  `prefix-json` format.
+- **Storage:**
+  - a version is the UTC time of its download;
+  - the newest two checked versions are kept;
+  - readers fall back from an unreadable version to the one before it.
+- **Summaries** gain:
+  - an `enrichment` snapshot on each kept source row;
+  - the dimensions `country`, `city`, `asn`, `source_type`, `list`, and `os_guess` (p0f
+    signatures matched against captured SYNs, quirks aside).
+
 ## 3. Free sources that need a key (optional)
 Each is used only when its key is configured (a file readable only by the `driveby` user, spec 13
 §3). Lookups are made only for the report's top sources (default the top 500 per day), cached (§4),
@@ -107,6 +126,11 @@ How it is enforced:
 - The DNS client sends queries only for names under allowlisted zones (`cymru.com`).
 - A test (spec 18 §4) runs a full `driveby run` over the hostile corpus with a recording fake
   network and fails if any request goes anywhere but the allowlist.
+- As built (D-071): redirects are followed by `egress` itself (at most three), the environment's
+  proxy is ignored, and the CA bundle is the system's (`$SSL_CERT_FILE` first). The test is
+  `egress`'s and `feeds`' unit tests with a recording fake network. They cover every catalog
+  feed and hostile redirects (other hosts, plain HTTP, user-info tricks, protocol-relative and
+  relative paths, loops). `driveby run` itself sends nothing yet.
 - Network access is split by systemd unit (spec 16 §2): `driveby-feeds.service` (downloads) may
   reach the network; `driveby-run.service` (seal, summarize, report) gets `IPAddressDeny=any` unless
   active or keyed lookups or a network publish target are enabled, in which case `driveby init`

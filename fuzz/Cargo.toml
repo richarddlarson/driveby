@@ -93,3 +93,10 @@ members = ["."]
 
 [profile.release]
 debug = 1
+
+[[bin]]
+name = "parse_feed"
+path = "fuzz_targets/parse_feed.rs"
+test = false
+doc = false
+bench = false

@@ -152,24 +152,25 @@ the exact list is enforced by review and `cargo deny`.
 | `clap` | command line | MIT / Apache-2.0 |
 | `jiff` (`std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-always`) | time zones and calendar periods (D-040): the system's zone database, with a bundled copy for containers (D-061) | MIT / Unlicense |
 | `zstd` (no default features) | segment, summary, and rollup compression (D-018, D-062) | BSD-3-Clause (libzstd: BSD-3-Clause, built from the bundled source) |
-| `maxminddb` | reading MMDB geo and ASN databases | ISC |
-| `ipnet` | address ranges | MIT / Apache-2.0 |
+| `maxminddb` (no default features: read into memory, no mmap) | reading MMDB geo and ASN databases (D-071) | ISC |
 | `regex`, `aho-corasick` | rule matching in linear time (no backtracking) | MIT / Apache-2.0 |
-| `ureq` (rustls) | downloading feeds, keyed APIs (through `egress`) | MIT / Apache-2.0 |
+| `ureq` (no default features, `rustls-no-provider`; ring, the system's CA bundle) | downloading feeds, keyed APIs (only through `egress`, D-071) | MIT / Apache-2.0 |
+| `flate2` (no default features, `rust_backend`: `miniz_oxide`) | gzip-compressed feeds (D-071) | MIT / Apache-2.0 |
 | `sha2` | file hashes, JA4, the HTTP header-order fingerprint | MIT / Apache-2.0 |
 | `md-5` | HASSH, which is an MD5 (D-070) | MIT / Apache-2.0 |
 | `etherparse` (no default features, `std`) | packet headers, read leniently (D-070); pcapng blocks are read by DriveBy's own code | MIT / Apache-2.0 |
 | `rcgen` (`ring`, `pem`) | the self-signed certificate written by `driveby init` (also the listener's tests) | MIT / Apache-2.0 |
 
 Connection ids come from the kernel's `getrandom` through `rustix`, so the sensors don't use
-`rand` (D-056). `driveby` uses `clap` with its `derive` and `string` features; the sensors parse their four
+`rand` (D-056). `driveby` also uses the sensors' `rustls`, for `ureq`'s TLS. Address ranges are
+looked up by DriveBy's own code (`driveby-parse`'s `feed` module and one hash table per prefix
+length), so neither `ipnet` nor a prefix-trie crate is used (D-071). `driveby` uses `clap` with its `derive` and `string` features; the sensors parse their four
 options with `std` (D-048). `xtask`, never shipped, uses `serde_json` for the UI's license check
 (D-050). The fuzz targets in `fuzz/` (never shipped, not in the workspace) use `libfuzzer-sys`
 (D-055).
 
 Chosen later, each with its own decision: a YAML parser for the rule pack and Nuclei templates
-(R-014), a prefix-trie crate for address-range lookups (R-013), a DNS client for Team Cymru lookups
-(R-027). Tests add `proptest` and `insta`. The report UI's npm dependencies are listed in spec 12 §5.
+(R-014), a DNS client for Team Cymru lookups (R-027). Tests add `proptest` and `insta`. The report UI's npm dependencies are listed in spec 12 §5.
 
 Not used, on purpose: OpenSSL (rustls instead), libpcap (D-024), any web framework or HTTP server
 (D-008, D-043), any database engine (files, D-017).

@@ -189,7 +189,11 @@ and 1 hour in days and months. Files are zstd-compressed JSON, written through a
 and a rename. **R-012 (D-070)** added the protocol (a dimension and a series), the fields the
 parsers read (JA4, HTTP method, path, host, header order, user-agent, Basic credentials, SSH client,
 HASSH, URLs defanged, a port's unexpected protocol), and from the packets SYN fingerprints, scanner
-tells, scanned ports, and `syn_only_scans`; the format stayed 1.
+tells, scanned ports, and `syn_only_scans`; the format stayed 1. **R-013 (D-071)** added each kept
+source row's `enrichment` snapshot (location, network, types, lists), the dimensions `country`,
+`city`, `asn`, `source_type`, `list`, and `os_guess`, and the feeds' versions in `meta.feeds`; the
+format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
+the newest two kept.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period
 from raw data with the current feeds and rules (for example after adding a key for a better geo

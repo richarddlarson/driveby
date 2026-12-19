@@ -9,6 +9,9 @@ use std::process::{Command, Output};
 use driveby_record::event::{Bytes, Close, Conn, ConnId, ListenStats, Mode, Stats, Tls};
 use driveby_record::{Event, JsonlWriter, SegmentFiles, SegmentLength, Source, now_micros};
 
+#[path = "../src/feeds/testdb.rs"]
+mod testdb;
+
 fn temp(test: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("driveby-command-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -434,5 +437,101 @@ fn a_run_seals_and_summarizes() {
     let status = driveby(&config, &["status"]);
     let shown = String::from_utf8(status.stdout).unwrap();
     assert!(shown.contains("changed after sealing"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Puts `data` in place as `feed`'s version `version`, as `driveby feeds update` would.
+fn install_feed(dir: &Path, feed: &str, version: &str, data: &[u8]) {
+    let folder = dir.join("data/feeds").join(feed).join(version);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("data"), data).unwrap();
+    std::fs::write(folder.join("meta.json"), "{}").unwrap();
+}
+
+fn summaries(dir: &Path) -> Vec<serde_json::Value> {
+    files_named(&dir.join("data/summary"), ".summary.json.zst")
+        .iter()
+        .map(|path| {
+            let bytes = zstd::decode_all(std::fs::File::open(path).unwrap()).unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        })
+        .collect()
+}
+
+/// The sum of `key`'s counts in `dimension` over every summary.
+fn counted(summaries: &[serde_json::Value], dimension: &str, key: &str) -> u64 {
+    summaries
+        .iter()
+        .filter_map(|s| s["dimensions"][dimension]["rows"].as_array())
+        .flatten()
+        .filter(|row| row["key"] == key)
+        .filter_map(|row| row["count"].as_u64())
+        .sum()
+}
+
+#[test]
+fn a_run_enriches_sources_with_the_feeds() {
+    let dir = temp("enrich");
+    let config = write_config(&dir, &dir);
+    let recorded = record_past(&dir);
+    let three_hours_ago = now_micros() - 3 * 3_600_000_000;
+    record_packets(&dir, &[three_hours_ago]);
+    let city = testdb::build(
+        "DBIP-City-Lite",
+        &[(
+            "203.0.113.0/24",
+            testdb::city("NL", "North Holland", "Amsterdam", 52.37, 4.89),
+        )],
+    );
+    install_feed(&dir, "dbip-city", "20261201T000000Z", &city);
+    // The newest city database is unreadable: the one before it is used, and nothing is reported.
+    install_feed(
+        &dir,
+        "dbip-city",
+        "20261202T000000Z",
+        &city[..city.len() / 2],
+    );
+    let asn = testdb::build(
+        "DBIP-ASN-Lite",
+        &[("203.0.113.0/24", testdb::asn(64500, "Example Hosting"))],
+    );
+    install_feed(&dir, "dbip-asn", "20261201T000000Z", &asn);
+    install_feed(&dir, "tor-exits", "20261201T000000Z", b"203.0.113.1\n");
+    install_feed(&dir, "cins-army", "20261201T000000Z", b"203.0.113.2\n");
+    install_feed(
+        &dir,
+        "p0f",
+        "20261201T000000Z",
+        b"[tcp:request]\nlabel = s:!:Test scanner:\nsig = *:64:0:*:1024,*::0:0\n",
+    );
+
+    let run = driveby(&config, &["run"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let all = summaries(&dir);
+    let feeds = &all[0]["meta"]["feeds"];
+    assert_eq!(feeds["tor-exits"], "20261201T000000Z", "{feeds}");
+    assert_eq!(feeds["dbip-city"], "20261201T000000Z");
+    assert_eq!(counted(&all, "country", "NL"), recorded);
+    assert_eq!(
+        counted(&all, "city", "Amsterdam, North Holland, NL"),
+        recorded
+    );
+    assert_eq!(counted(&all, "asn", "AS64500 Example Hosting"), recorded);
+    // Sources 203.0.113.1 to .4 take turns.
+    assert_eq!(counted(&all, "source_type", "tor"), recorded / 4);
+    assert_eq!(counted(&all, "source_type", "other"), recorded * 3 / 4);
+    assert_eq!(counted(&all, "list", "cins-army"), recorded / 4);
+    assert_eq!(counted(&all, "os_guess", "Test scanner"), 1);
+    let row = all
+        .iter()
+        .flat_map(|s| s["sources"].as_array().unwrap().iter())
+        .find(|r| r["address"] == "203.0.113.1")
+        .unwrap();
+    assert_eq!(row["enrichment"]["types"][0], "tor");
+    assert_eq!(row["enrichment"]["coordinates"][0], 5237);
     let _ = std::fs::remove_dir_all(&dir);
 }

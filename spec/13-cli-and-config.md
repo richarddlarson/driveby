@@ -73,6 +73,12 @@ sealed or a sealed file was changed. Reports, publishing, and pruning join it wi
 `driveby seal` runs the seal step alone. `dump` reads sealed files as well as open and closed
 ones.
 
+**As built (R-013, D-071).** `driveby feeds update [NAME…]` downloads what is due (or what is
+named), one line per feed: `downloaded <version> (<size>, <entries> entries)`, `unchanged`, `not
+due`, `turned off in the configuration`, or `failed: <why>`. It exits 1 if any failed, and 3 if
+another update holds `state/feeds.lock`. `driveby feeds list` prints a table: feed, on, version,
+age, size, entries, license. Both warn about unknown names in `[feeds] disabled` and `enabled`.
+
 **Output.** Everything printed to a terminal passes through one sanitizer that escapes control
 characters, bidirectional overrides, and invalid UTF-8 (D-039). `--json` outputs are JSON with the
 same escaping. Exit codes: 0 success; 1 failure; 2 configuration error; 3 another run holds the lock
@@ -163,6 +169,10 @@ max_data = "2MB"
 
 [feeds]
 disabled = []                        # feed names from `driveby feeds list`
+enabled = []                         # feeds that are off by default, such as "oui"
+user_agent = ""                      # sent with downloads; empty: the HTTP library's own
+# [[feeds.custom]]: name, url (https), format (address-list, geofeed, prefix-json),
+#                   kind (blocklist, cloud, crawler, scanner)
 
 [lookups]
 rdap = true                          # spec 10 §4

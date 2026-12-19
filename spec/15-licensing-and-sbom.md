@@ -22,8 +22,8 @@ allowed option is enough). Exceptions only by a recorded decision.
 
 ## 3. Downloaded data: licenses and attribution
 Datasets and rule sets are downloaded by each user's reporter (spec 10) and never committed or
-bundled (D-006). Each feed's catalog entry records its license, terms URL, and the attribution text
-it requires; the reports show the attributions for the feeds they used (spec 12 §3 section 15), and
+bundled (D-006). Each feed's catalog entry records its license or terms and the attribution text
+it requires (D-071; `meta.json` keeps the license each version was downloaded under); the reports show the attributions for the feeds they used (spec 12 §3 section 15), and
 `driveby --credits` lists them.
 
 | Source | License or terms | Attribution required |
@@ -34,14 +34,15 @@ it requires; the reports show the attributions for the feeds they used (spec 12 
 | iptoasn.com | PDDL | no (credited anyway) |
 | Tor exit list | Tor Project, public | no |
 | Cloud and crawler ranges | each publisher's published files | no (credited anyway) |
-| Spamhaus DROP/EDROP | Spamhaus DROP terms | per terms |
+| Spamhaus DROP (EDROP is now part of it) | Spamhaus DROP terms | per terms |
 | FireHOL lists and their sources | each source list's terms (recorded per list in the catalog) | per list |
 | abuse.ch (Feodo, URLhaus, ThreatFox) | CC0 for the blocklists; terms of use for the API | no |
+| Emerging Threats compromised hosts, blocklist.de, CINS Army | each list's published terms (free use) | no (credited anyway) |
 | CISA KEV | U.S. government work | no |
 | Nuclei templates | MIT | yes (notice) |
 | uap-core | Apache-2.0 | yes (notice) |
 | crawler-user-agents, ai.robots.txt | MIT | yes (notice) |
-| JA4 database | its terms, checked at R-013 | per terms |
+| JA4 database | not used: no free download (D-071) | n/a |
 | p0f fingerprints | LGPL-2.1 (data file) | notice |
 | IEEE OUI registry | IEEE public listing | no |
 | ET Open (optional, with Suricata) | GPL-2.0 | n/a (used by Suricata, not by DriveBy) |

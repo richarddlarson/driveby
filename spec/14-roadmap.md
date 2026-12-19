@@ -9,7 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 to 19 (second session; PRs #5 to #11 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 to 19 (second session; PRs #5 to #12 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -61,9 +61,36 @@ matching their published examples), seven fuzz targets, the summaries' new dimen
 now read as pcapng), two identifier and parser bugs caught by the tests before they shipped, and
 a quadratic URL search (33 seconds for 270 KB of repeated URLs; now 11 ms), found because its
 fuzzer ran slowly.
-**Next:** R-013 (feeds and offline enrichment), which is the first work that downloads data: its
-sources and their terms are the owner's to confirm.
-Waiting on the owner: nothing.
+Then, at the owner's word, PR #12 was merged by `ci-shipper` once green. The owner started R-013
+and chose:
+- every free feed on by default;
+- a configurable User-Agent with a generic default;
+- a daily timer;
+- one download of each feed from the development machine, to check formats and terms.
+
+**R-013 is done** (D-071, Proposed):
+- a catalog of 33 feeds;
+- `egress`, whose only input is a catalog-built `SourceUrl`, tested with a recording fake network;
+- `driveby feeds update|list`, with checked, versioned storage that keeps the last good copy;
+- MMDB and range lookups;
+- enriched summaries, with p0f OS guesses for captured SYNs;
+- `driveby-feeds.service` (exposure 1.1) and its timer.
+
+Found while building it:
+- the JA4 database has no free download;
+- Azure's ranges have no stable address;
+- IEEE refuses a generic User-Agent, so `oui` is off by default;
+- Feodo Tracker's list is nearly empty (last updated March 2026).
+
+Every feed parses with no line skipped. Loading them all holds 184 MB (84 MB without the city
+database).
+
+**Next:** R-014 (the rule pack, classification, and novelty). It brings the YAML parser decision
+and the YAML and pattern feeds deferred from R-013.
+
+Waiting on the owner:
+- D-071's review;
+- whether the `p0f/p0f` GitHub repository is an acceptable source for p0f's signatures.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -179,13 +206,15 @@ moves there (newest first) and is replaced by the new one.
   `dump --filter` (R-014).
 
 ### R-013 — Feeds and offline enrichment
-- **Status:** Planned. Spec 10 §2, §5. The feed catalog, `egress`, MMDB and range lookups, the
-  license and attribution data for each feed (spec 15 §3).
+- **Status:** Done (2026-12-19, D-071). Spec 10 §2, §5. The feed catalog, `egress`, MMDB and range
+  lookups, the license and attribution data for each feed (spec 15 §3). The YAML and pattern
+  feeds (research scanners, Nuclei, `uap-core`, crawler user-agents) moved to R-014.
 
 ### R-014 — Rule pack, classification, and novelty
 - **Status:** Planned. Spec 11 §6–7. The rule format and its YAML parser (a decision), the first rule
   pack (every category), Nuclei and KEV mapping, first-seen sets, burst detection,
-  `driveby rules coverage`.
+  `driveby rules coverage`; and the feeds R-013 left for it (D-071): research-scanner ranges
+  (`rules/scanners.yaml`), Nuclei templates, `uap-core`, `crawler-user-agents`, `ai.robots.txt`.
 
 ### R-015 — The report UI
 - **Status:** Planned. Spec 12 §3, §5–6. Every section, the request viewer, filters, the CSP settled
