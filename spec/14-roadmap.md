@@ -49,8 +49,13 @@ compiled libzstd on both architectures). On 2026-12-19 the owner reviewed D-061 
 accepted both, keeping a size `soft_limit` measuring DriveBy's own data, precision 10 for each
 row's distinct-source count, and tamper checks as sealed files are read (no re-check command).
 **Next:** R-012 (parsers and protocol identification).
-Waiting on the owner: Q1 to Q7 and the earlier Proposed decisions (D-001 to D-052), when
-convenient.
+On 2026-12-19 the owner accepted every earlier Proposed decision (D-001 to D-052) and answered
+Q1 to Q7 (D-063 to D-069): reverse DNS opt-in through a public resolver as claimed names; sharing
+opt-in, later (R-035); SSH and Telnet emulators first with failing logins and an optional fake
+shell; published reports configurable, truncating addresses and hiding credentials by default; no
+armv7, apt repository, or website yet (the site comes with the demo report). `[lookups] ptr` and
+`[publish] source_addresses`, `credentials`, and `payloads` were added to the configuration.
+Waiting on the owner: nothing.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -213,7 +218,8 @@ moves there (newest first) and is replaced by the new one.
 ## Phase 4: Depth
 
 ### R-025 — `driveby-emulate`
-- **Status:** Idea (Q3). Spec 08.
+- **Status:** Planned (D-065). Spec 08. SSH and Telnet login prompts first; logins fail by default,
+  with a fake shell as an option per emulator, off by default.
 
 ### R-026 — Keyed sources
 - **Status:** Planned. Spec 10 §3. MaxMind, IPinfo, GreyNoise, AbuseIPDB, abuse.ch; later
@@ -241,7 +247,8 @@ moves there (newest first) and is replaced by the new one.
   already names each sensor (D-017).
 
 ### R-032 — Project website with a demo report
-- **Status:** Idea (Q7).
+- **Status:** Planned (D-069). A GitHub Pages site once reports exist, showing the demo report
+  built from synthetic traffic.
 
 ### R-033 — Blocklist export
 - **Status:** Idea. Export the period's malicious sources as a plain list or nftables set for other
@@ -253,7 +260,9 @@ moves there (newest first) and is replaced by the new one.
   the default.
 
 ### R-035 — Sharing with the community
-- **Status:** Idea (Q2). Opt-in submission to DShield, AbuseIPDB, or GreyNoise.
+- **Status:** Planned (D-064). Opt-in submission to DShield, AbuseIPDB, or GreyNoise: off by
+  default, each destination enabled on its own, with what it is sent documented.
 
 ### R-036 — Reverse DNS
-- **Status:** Idea (Q1).
+- **Status:** Planned (D-063). `[lookups] ptr`, off by default; only through a public resolver;
+  names shown as claimed. (The setting and its check exist; the lookups come with this item.)

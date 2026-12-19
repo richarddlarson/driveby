@@ -166,6 +166,7 @@ disabled = []                        # feed names from `driveby feeds list`
 rdap = true                          # spec 10 §4
 cymru = false
 shodan_internetdb = false
+ptr = false                          # reverse DNS, shown as claimed names; needs a public resolver
 resolver = "system"                  # or an address, e.g. "9.9.9.9"
 top_sources_per_day = 500
 
@@ -179,6 +180,9 @@ top_sources_per_day = 500
 [publish]
 target = "none"                      # none | rsync | git | s3 (spec 12 §7)
 redact_sensor = true
+source_addresses = "truncate"        # full | truncate (/24, /48) | hide, in published reports
+credentials = "hide"                 # show | hide, in published reports
+payloads = "show"                    # show (defanged) | hide, in published reports
 ```
 
 Sizes are text (`"512"`, `"64KiB"`, `"2MB"`: `KiB`, `MiB`, `GiB`, `TiB` are powers of 1024; `KB`,
@@ -196,7 +200,8 @@ limit; `max_connections` up to 1,000,000, `threads` up to 64, `record_queue` 100
 `tracked_sources` 1,000 to 10,000,000; bursts at least their rates); a valid sensor id; an
 absolute data folder without `.` or `..`; `hard_limit` above `soft_limit`; `snaplen` 64–65,535 and
 valid interface names; at most 64 `exclude_ports` and 64 `exclude_sources` (each is a few
-instructions of the capture's kernel filter, D-059); a resolver that is `system` or an address; a warning for
+instructions of the capture's kernel filter, D-059); a resolver that is `system` or an address, and a
+public resolver's address when `ptr` is on (D-063); a warning for
 `all-ports-and-capture` in `forwarded` context. Checked where they are used, later: the viewer's
 port not recorded (R-017); key files existing with mode `0600` or `0640` and the right owner, and
 the time zone known (R-010, R-016); the TLS key readable only by `driveby-sensor` (the listener, at

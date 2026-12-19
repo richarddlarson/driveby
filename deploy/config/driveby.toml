@@ -159,6 +159,7 @@ disabled = []                        # feed names from `driveby feeds list`
 rdap = true                          # spec 10 §4
 cymru = false
 shodan_internetdb = false
+ptr = false                          # reverse DNS, shown as claimed names; needs a public resolver
 resolver = "system"                  # or an address, e.g. "9.9.9.9"
 top_sources_per_day = 500
 
@@ -172,3 +173,6 @@ top_sources_per_day = 500
 [publish]
 target = "none"                      # none | rsync | git | s3 (spec 12 §7)
 redact_sensor = true
+source_addresses = "truncate"        # full | truncate (/24, /48) | hide, in published reports
+credentials = "hide"                 # show | hide, in published reports
+payloads = "show"                    # show (defanged) | hide, in published reports

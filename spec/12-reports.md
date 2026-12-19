@@ -49,7 +49,8 @@ Sections, in order; each can be collapsed, and each summary links to the detail 
 8. **Fingerprints.** JA4 (with known client names), HASSH, SSH client strings, TCP/IP OS guesses,
    scanner-tool tells.
 9. **Credentials** (when Telnet/FTP presets or emulation collected any): top usernames, passwords,
-   and pairs; per source. Hidden in published reports unless allowed (Q4).
+   and pairs; per source. Hidden in published reports unless `[publish] credentials = "show"`
+   (D-066).
 10. **Payloads.** Grouped by fuzzy hash; extracted dropper URLs, domains, and commands (defanged), with
     URLhaus or ThreatFox status if that key is set.
 11. **What's new.** Everything seen for the first time on this sensor, and bursts (spec 11 §7).
@@ -138,8 +139,12 @@ Every string in a report from traffic data is hostile. The rules:
 - **`s3`**: any S3-compatible store (Amazon S3, Cloudflare R2, Backblaze B2, MinIO), with credentials
   from a key file. (Built after rsync and git.)
 
-**Redaction for published copies** (Q4 decides the rest): the sensor's own addresses are replaced by
-`sensor` by default (`[publish] redact_sensor = true`), and published reports carry a
+**Redaction for published copies** (D-066): the sensor's own addresses are replaced by `sensor` by
+default (`[publish] redact_sensor = true`). Source addresses are truncated by default
+(`source_addresses = "truncate"`: IPv4 to /24, IPv6 to /48; or `full`, or `hide`); credentials are
+hidden (`credentials = "hide"`); payloads are shown, defanged (`payloads = "show"`). The report is
+redacted when it is built for publishing, so what it hides is never in the published copy. Local
+reports show everything. Published reports carry a
 `<meta name="robots" content="noindex">` unless the owner turns it off. Publishing never runs the
 sensors' data through any outside service.
 
