@@ -74,8 +74,53 @@ pub struct Status {
     pub sensors: Vec<SensorStatus>,
     /// Disk use, if the data folder could be measured.
     pub disk: Option<Disk>,
+    /// The last `driveby run`.
+    pub last_run: Option<RunStatus>,
     /// What needs attention.
     pub warnings: Vec<String>,
+}
+
+/// What the last `driveby run` did.
+#[derive(Debug, Serialize)]
+pub struct RunStatus {
+    /// When it finished.
+    pub finished: Micros,
+    /// Files sealed.
+    pub sealed: u64,
+    /// Summaries written.
+    pub summarized: u64,
+    /// Rollups written.
+    pub rolled_up: u64,
+    /// Files that couldn't be sealed.
+    pub seal_failures: usize,
+}
+
+/// The last run, with warnings for what it couldn't do.
+fn last_run(config: &Config, warnings: &mut Vec<String>) -> Option<RunStatus> {
+    let run = crate::pipeline::last_run(&config.storage.data_dir)?;
+    for (file, why) in &run.seal.failures {
+        warnings.push(format!(
+            "not sealed: {}: {} (the original is kept; the next run tries again)",
+            escape(file),
+            escape(why)
+        ));
+    }
+    for file in &run.tampered {
+        warnings.push(format!(
+            "{} doesn't match its hash in the seal log: it was changed after sealing (spec 05 §2)",
+            escape(file)
+        ));
+    }
+    for e in &run.errors {
+        warnings.push(format!("the last run: {}", escape(e)));
+    }
+    Some(RunStatus {
+        finished: run.finished,
+        sealed: run.seal.sealed,
+        summarized: run.summarized,
+        rolled_up: run.rolled_up,
+        seal_failures: run.seal.failures.len(),
+    })
 }
 
 /// The newest file of each source, looking back at most [`LOOK_BACK_HOURS`] hour folders.
@@ -306,9 +351,11 @@ pub fn collect(config: &Config, now: SystemTime) -> Result<Status, String> {
         ));
     }
     let disk = disk(config, &mut warnings);
+    let last_run = last_run(config, &mut warnings);
     Ok(Status {
         sensors,
         disk,
+        last_run,
         warnings,
     })
 }
@@ -393,6 +440,26 @@ pub fn text(status: &Status, tz: &jiff::tz::TimeZone) -> Vec<String> {
             human(disk.available),
             human(disk.total)
         ));
+    }
+    match &status.last_run {
+        Some(run) => {
+            let finished = i64::try_from(run.finished)
+                .ok()
+                .and_then(|m| jiff::Timestamp::from_microsecond(m).ok())
+                .map_or_else(String::new, |t| crate::period::show(t, tz));
+            lines.push(format!(
+                "Last run: {finished}; sealed {} files, wrote {} summaries and {} rollups{}",
+                run.sealed,
+                run.summarized,
+                run.rolled_up,
+                if run.seal_failures > 0 {
+                    format!("; {} files not sealed", run.seal_failures)
+                } else {
+                    String::new()
+                }
+            ));
+        }
+        None => lines.push("Last run: none yet (`driveby run`)".to_owned()),
     }
     if status.warnings.is_empty() {
         lines.push("No warnings.".to_owned());

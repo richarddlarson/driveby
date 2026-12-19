@@ -4,15 +4,15 @@
 //! last 15 minutes. Events are in file order: segment by segment, each source's file in turn.
 
 use std::fmt::Write as _;
-use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use driveby_config::{Config, escape};
-use driveby_record::{FileState, ReadError, SegmentReader, Source};
+use driveby_record::{ReadError, SegmentReader, Source};
 use jiff::Timestamp;
 
 use crate::period::{self, Request};
+use crate::rawdir::{self, Dir};
 use crate::{data, show};
 
 /// What `dump` was asked for.
@@ -31,7 +31,7 @@ struct Tally {
     files: u64,
     events: u64,
     skipped_lines: u64,
-    sealed: u64,
+    refused: u64,
     packets: u64,
 }
 
@@ -109,11 +109,11 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
             tally.packets
         );
     }
-    if tally.sealed > 0 {
+    if tally.refused > 0 {
         let _ = write!(
             closing,
-            "; {} sealed files not shown yet (R-011)",
-            tally.sealed
+            "; {} files skipped as not DriveBy's (see the messages above)",
+            tally.refused
         );
     }
     eprintln!("driveby dump: {closing}");
@@ -139,31 +139,41 @@ fn dump(
     };
     let sensors = data::sensors(data_dir)
         .map_err(|e| in_context(&data_dir.join("raw").display().to_string(), e))?;
+    if sensors.is_empty() {
+        return Ok(());
+    }
+    let raw = Dir::open(&data_dir.join("raw"))
+        .map_err(|e| in_context(&data_dir.join("raw").display().to_string(), e))?;
+    let sealer = Dir::open(data_dir)
+        .and_then(|d| d.owner())
+        .map_err(|e| in_context(&data_dir.display().to_string(), e))?;
     for (sensor, dir) in sensors {
         let files = data::between(&dir, start, end)
             .map_err(|e| in_context(&dir.display().to_string(), e))?;
         for file in files {
-            if file.name.state == FileState::Sealed {
-                tally.sealed += 1;
-                continue;
-            }
             if file.name.source == Source::Capture {
                 tally.packets += 1;
                 continue;
             }
-            let input = match File::open(&file.path) {
+            let shown = file.path.display().to_string();
+            let opened = rawdir::hour_of(&raw, &sensor, &file.name)
+                .and_then(|hour| rawdir::open_segment(&hour, &file.name, sealer));
+            let input = match opened {
                 Ok(input) => input,
-                // Sealed or renamed since the folder was listed.
+                // Sealed since the folder was listed: its sealed name is listed next time.
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(in_context(&file.path.display().to_string(), e)),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                    eprintln!("driveby dump: skipped {}: {e}", escape(&shown));
+                    tally.refused += 1;
+                    continue;
+                }
+                Err(e) => return Err(in_context(&shown, e)),
             };
             tally.files += 1;
-            for item in SegmentReader::new(BufReader::new(input)) {
+            for item in SegmentReader::new(input) {
                 let event = match item {
                     Ok(event) => event,
-                    Err(ReadError::Io(e)) => {
-                        return Err(in_context(&file.path.display().to_string(), e));
-                    }
+                    Err(ReadError::Io(e)) => return Err(in_context(&shown, e)),
                     Err(_) => {
                         tally.skipped_lines += 1;
                         continue;

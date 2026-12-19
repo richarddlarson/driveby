@@ -83,6 +83,7 @@ Template:
 - [D-059](#d-059--packet-capture-as-built) Packet capture as built
 - [D-060](#d-060--all-ports-mode-as-built-the-table-its-guards-and-its-unit) All-ports mode as built: the table, its guards, and its unit
 - [D-061](#d-061--the-driveby-commands-first-commands-as-built-init-config-status-dump) The `driveby` command's first commands as built: init, config, status, dump
+- [D-062](#d-062--sealing-summaries-and-rollups-as-built) Sealing, summaries, and rollups as built
 <!-- index:end -->
 
 ---
@@ -965,3 +966,74 @@ Template:
   ordinary dates says nothing. `dump` filters by event time because, unlike a report, it has no
   summaries to align with. A size limit that counted other programs' files would make `prune`
   delete DriveBy's data for space it can't free.
+
+## D-062 — Sealing, summaries, and rollups as built
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: R-011 builds spec 09 §5–6 and the first three steps of `driveby run`.
+  **Reading `raw/` safely.** The sensors' group can write to `raw/`, so a compromised sensor could
+  put a symbolic link, a hard link, or a FIFO where a segment should be. The reporter therefore:
+  - reaches each hour folder one plain name at a time, with `openat` and `O_NOFOLLOW |
+    O_DIRECTORY`. `openat2` isn't used, because some container seccomp profiles refuse it;
+  - works only with names relative to that folder;
+  - opens only regular files with one link (`O_NONBLOCK`, so a FIFO can't stall it);
+  - creates files with `O_EXCL | O_NOFOLLOW`, and renames with `RENAME_NOREPLACE`;
+  - trusts a sealed file only if its owner is the data folder's owner (the account that seals).
+
+  **Sealing.** A closed file is sealed at once. An open (`.part`) file is sealed as recovered once
+  its segment ended a whole segment length ago and it hasn't been written for two minutes. The
+  steps:
+  1. zstd level 9 with a frame checksum and long-distance matching off, written to `.<sealed
+     name>.tmp` (readers ignore other names) and made durable;
+  2. decompressed (window limited to 32 MiB) and compared byte for byte with the original;
+  3. logged to `state/seal/<YYYY>/<MM>.jsonl` by the segment's UTC month, before the rename, so a
+     sealed file always has its hash;
+  4. renamed into place, then the original deleted, with the folder synced after each.
+
+  If a crash leaves both files, the next run deletes the original if the two match, and otherwise
+  keeps both and reports it. The `zstd` crate is 0.14 without default features (no legacy formats,
+  no dictionary builder).
+  **Summaries** (format 1) are written per segment once the next segment has closed (plus one
+  minute) and every file of the segment is sealed. Each reads the segment's files and the next
+  segment's, and counts a connection where it began. Sealed files are hashed as they are read and
+  compared with the seal log; a mismatch is reported as tampering by `run` (exit 1) and `status`.
+  What each summary holds now:
+  - totals, with distinct sources in a precision-14 sketch;
+  - the dimensions `source` (IPv4-mapped addresses shown as IPv4), `port` (`tcp/22`, the
+    original port in all-ports mode), `payload` (the first 16 bytes of the payload's SHA-256), and
+    `sni`;
+  - per-minute series by `transport` and `port` (the top 20 keys, then `(other)`);
+  - the top 2,000 sources, each with up to 64 ports;
+  - up to 20 samples per category, all `unclassified` until R-014: the lowest-ranked by a hash of
+    the record, one per source, so merging keeps a fair choice; payloads cut to 16 KiB;
+  - health: stats minutes per source, starts, stops, summed counters, the largest gauges, and
+    what the limits refused.
+
+  Protocols, enrichment, categories, rules, and novelty join with R-012 to R-014. Tables keep the
+  top 5,000 keys per segment and 50,000 per rollup, adding the rest to an `other` row. Each row's
+  distinct-source sketch has precision 10 (about 3 % error) and stays sparse until a quarter of its
+  registers are set, so the long tail costs bytes, not kilobytes. Keys are cut to 1 KiB. Tables are
+  stored as lists of rows, not JSON objects, because keys come from traffic. The `HyperLogLog`
+  estimator is Ertl's (2017; no bias tables). Addresses are hashed with SHA-256, so sketches merge
+  across versions.
+  **Rollups**, in the same format:
+  - an hour (UTC; series in 5-minute steps) is built once every segment in it is summarized and an
+    hour has passed;
+  - a day in the report time zone (hourly series) is built from the hour rollups inside it, plus
+    the summaries of any part hours, for zones a half or quarter hour from UTC;
+  - a month is built from its days.
+
+  A rollup is rebuilt when an input is newer than it. When the time zone changes, the day and month
+  rollups are deleted and rebuilt from the oldest hour.
+  **`driveby run`** takes `state/run.lock` (another holder: exit 3, or 0 with
+  `--quiet-if-locked`), seals, summarizes, and rolls up. It writes `state/last-run.json`, which
+  `status` shows with every failure, and `state/progress.json`. Each run starts one day before the
+  oldest segment still waiting, so it reads only recent folders. Reports, publishing, and pruning
+  join with R-016 to R-018, and the systemd timer with R-016. **`driveby seal`** runs the seal step
+  alone. **`dump`** now reads sealed files too.
+- Why: The checks before deleting anything mean a bug or a full disk can lose time but never data.
+  Treating `raw/` as hostile closes the one way a compromised sensor could reach beyond it: a link
+  that makes the reporter seal, then expose or delete, a file the sensor couldn't read. Per-key
+  sketches of precision 14 would take 16 KiB each, too much at 50,000 keys on a Raspberry Pi.
+  Hashing sealed files as they are read catches tampering without re-reading years of data on every
+  run.

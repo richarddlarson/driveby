@@ -76,7 +76,9 @@ every step (D-008, D-027):
   (API keys live in files only `driveby` can read), cannot run programs, cannot connect anywhere,
   and cannot touch summaries or reports. It could write misleading raw records; the reporter
   treats raw files as hostile (fuzzed parsers, limits) and records each sealed file's SHA-256 in
-  its summary so later tampering with sealed data is detected (spec 09 §5).
+  its summary so later tampering with sealed data is detected (spec 09 §5). It also can't use
+  `raw/` to reach anything else: the reporter follows no links there, opens only regular files with
+  one link, and trusts only sealed files it owns (D-062).
 - **The reporter never listens.** It has no server sockets. Its outbound traffic is limited to the
   allowlisted data sources (D-028) and the configured publish target.
 
@@ -149,7 +151,7 @@ the exact list is enforced by review and `cargo deny`.
 |-------|-----|---------|
 | `clap` | command line | MIT / Apache-2.0 |
 | `jiff` (`std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-always`) | time zones and calendar periods (D-040): the system's zone database, with a bundled copy for containers (D-061) | MIT / Unlicense |
-| `zstd` | segment compression (D-018) | MIT (libzstd: BSD-3-Clause) |
+| `zstd` (no default features) | segment, summary, and rollup compression (D-018, D-062) | BSD-3-Clause (libzstd: BSD-3-Clause, built from the bundled source) |
 | `maxminddb` | reading MMDB geo and ASN databases | ISC |
 | `ipnet` | address ranges | MIT / Apache-2.0 |
 | `regex`, `aho-corasick` | rule matching in linear time (no backtracking) | MIT / Apache-2.0 |

@@ -71,6 +71,16 @@ far: `record_reader`, `config`, `segment_name` (R-004).
   `--json` must be ASCII and parse back, and `config show` must parse back to the same settings.
   `init` is tested in-process against a stand-in `/etc/passwd` that names the current user, so it
   runs without root.
+- **Sealing and summaries (as built, D-062):** property tests check that merged `HyperLogLog`
+  sketches equal the sketch of the union, that sketches and tables survive storage, and that
+  top-K tables keep totals exact through any truncation and merge order; the estimator is checked
+  from 0 to 300,000 items at both precisions. The address hash is pinned to a value computed
+  independently, so sketches stay mergeable across versions. A pipeline test seals, summarizes, and
+  rolls up three hours of synthetic records (every connection counted once, including ones that
+  cross a segment boundary), then rebuilds the days after a change to a time zone 5:30 from UTC.
+  `rawdir` refuses links, hard links, FIFOs, linked folders, and `..`. The command test runs
+  `driveby run` on records from three hours ago, reads them back through `dump`, and replaces a
+  sealed file to see the change reported.
 - **The reporter end to end:** `driveby run` over a corpus-built data folder with fixture feeds;
   golden summaries and report data compared as `insta` snapshots.
 - **Egress:** the full run with a recording fake network layer; the test fails if any request goes to

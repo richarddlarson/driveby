@@ -11,8 +11,13 @@ mod dump;
 mod firewall;
 mod init;
 mod period;
+mod pipeline;
+mod rawdir;
+mod seal;
 mod show;
+mod sketch;
 mod status;
+mod summary;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -48,7 +53,7 @@ enum Command {
     /// Validate or show the configuration
     #[command(subcommand)]
     Config(ConfigCommand),
-    /// What the timer runs: seal, summarize, roll up, report, publish, prune
+    /// What the timer runs: seal, summarize, roll up (then report, publish, prune: R-016 to R-018)
     Run {
         /// Exit quietly with success if another run holds the lock
         #[arg(long)]
@@ -190,10 +195,10 @@ impl Command {
     fn roadmap_item(&self) -> &'static str {
         match self {
             Self::Init { .. } | Self::Config(_) | Self::Status { .. } | Self::Dump(_) => "R-010",
-            Self::Seal => "R-011",
+            Self::Seal | Self::Run { .. } => "R-011",
             Self::Feeds(_) => "R-013",
             Self::Rules(_) => "R-014",
-            Self::Run { .. } | Self::Schedule | Self::Report(_) => "R-016",
+            Self::Schedule | Self::Report(_) => "R-016",
             Self::Publish => "R-017",
             Self::Prune { .. } | Self::Reprocess { .. } => "R-018",
             Self::Firewall(_) => "R-009",
@@ -258,6 +263,10 @@ fn main() -> ExitCode {
                 decode: args.decode,
             };
             return with_config(&|l| dump::run(&l.config, &options));
+        }
+        Command::Seal => return with_config(&|l| pipeline::run(&l.config, true, false)),
+        Command::Run { quiet_if_locked } => {
+            return with_config(&|l| pipeline::run(&l.config, false, *quiet_if_locked));
         }
         Command::Firewall(firewall) => {
             return match firewall {
