@@ -1,0 +1,26 @@
+# Weekly grouped version updates for Cargo, the report UI's npm packages, and the pinned Actions
+# (spec 04 §Repository protection, D-033). Security updates arrive separately as soon as an advisory
+# is published. Docker joins with the container image (R-022), the fuzz workspace with R-020.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+    groups:
+      ui:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,0 +1,83 @@
+# Continuous integration (spec 16 §5, D-052). Every action is pinned to a full commit SHA.
+# The job names are the required checks of spec 04 §Repository protection: renaming one means
+# updating the ruleset in the same pull request.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check (format, policy, UI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install rustup if the runner lacks it
+        run: bash .github/scripts/install-rustup.sh
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustc --version --verbose
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Install cargo-deny
+        run: cargo install --locked cargo-deny@0.22.3
+      - name: Licenses, advisories, bans, sources
+        run: cargo deny check
+      - name: Install Node.js (ui/.node-version)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ui/.node-version
+          package-manager-cache: false
+      - name: Report UI (types, lint, tests, licenses, committed bundle)
+        run: cargo xtask ui --check
+
+  test:
+    name: Test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { name: Linux ARM64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install rustup if the runner lacks it
+        run: bash .github/scripts/install-rustup.sh
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustc --version --verbose
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Release build
+        run: cargo build --release --locked
+      - name: Static release build (${{ matrix.target }})
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Smoke test
+        env:
+          BIN: target/${{ matrix.target }}/release
+        run: |
+          for program in driveby-listen driveby-capture driveby; do
+            file "$BIN/$program" | grep -q 'static'
+            "$BIN/$program" --version
+            "$BIN/$program" --help > /dev/null
+          done
+          status=0; "$BIN/driveby-listen" --no-such-option 2> /dev/null || status=$?
+          test "$status" -eq 2
