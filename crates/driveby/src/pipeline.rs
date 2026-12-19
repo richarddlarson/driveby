@@ -92,6 +92,8 @@ pub struct Context {
     tables: std::cell::OnceCell<Option<Arc<Tables>>>,
     /// The rules, loaded when the first summary needs them.
     rules: std::cell::OnceCell<Arc<Pack>>,
+    /// LAN context (R-019).
+    lan: Option<Arc<crate::lan::Lan>>,
 }
 
 impl Context {
@@ -120,6 +122,7 @@ impl Context {
             feeds: config.feeds.clone(),
             tables: std::cell::OnceCell::new(),
             rules: std::cell::OnceCell::new(),
+            lan: crate::lan::Lan::from_config(&config.network).map(Arc::new),
         })
     }
 
@@ -477,7 +480,9 @@ fn summarize(
         segment.end(),
     );
     meta.length = Some(segment.length().label().to_owned());
-    let mut builder = Builder::new(meta, MINUTE).with_rules(ctx.rules(run));
+    let mut builder = Builder::new(meta, MINUTE)
+        .with_rules(ctx.rules(run))
+        .with_lan(ctx.lan.clone());
     if let Some(tables) = ctx.tables(run) {
         builder = builder.with_tables(tables);
     }

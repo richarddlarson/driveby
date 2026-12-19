@@ -163,3 +163,13 @@ table inet driveby {
   from external traffic and looks for lateral movement and unexpected services (spec 11 §8). In
   this context `driveby-capture` also keeps broadcast and multicast packets and the Ethernet source
   address, so hosts are identified by MAC and their vendor (IEEE OUI registry, spec 10 §2).
+
+**As built (R-019, D-077).**
+- Every context counts arrivals from addresses that can't be real on the internet (documentation
+  ranges aren't flagged).
+- In `forwarded`, a report says so at the top when one private address sent at least 90 % of at
+  least 20 arrivals.
+- In `lan`, summaries count arrivals as internal or external, internal hosts, their MAC
+  addresses with the registered maker (when the `oui` feed is on), and their chatter by protocol.
+  The default `lan_ranges` are 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, and fe80::/10.
+  `[[network.host]]` names a host by `mac` or `address`.

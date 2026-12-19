@@ -197,10 +197,23 @@ Found while building it: this machine's disk is 98 % full. The first test run de
 hour for the budget, which is why the budget now keeps the newest day, and why the tests set
 size limits.
 
-**Next:** R-019 (LAN context).
+**R-019 is done** (D-077, Proposed):
+- every context counts sources that can't be real on the internet; behind a router, a report
+  says when the router rewrites source addresses;
+- in LAN context, summaries count internal and external arrivals, the LAN's hosts with their MAC
+  addresses and makers (the `oui` feed), and their discovery chatter;
+- the report's "The LAN" section puts outside traffic first, raises hosts that scan, try logins,
+  reach for SMB or RDP, or send exploits, and lists the chatter as the normal noise it is;
+- new hosts and services appear in "What's new"; published copies leave the hosts out.
+
+**With R-019, the reporting requirements (R-010 to R-019) are all built.**
+
+**Next:** Phase 3 (release), when the owner has looked at D-075 to D-077.
 
 Waiting on the owner:
-- D-075, D-076.
+- D-075, D-076, D-077.
+- Caddy was never run here (the viewer's Caddyfile is checked only by a test of its policy), and
+  SSH publishing was tested only up to its command line; both want a try on a real host.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -345,9 +358,10 @@ moves there (newest first) and is replaced by the new one.
   of `driveby run`, the soft-limit notes, and `driveby reprocess`.
 
 ### R-019 — LAN context
-- **Status:** Planned. Spec 07 §5, 11 §8. The owner: "the reporting portion of the app would know
+- **Status:** Done (2026-12-19, D-077, Proposed). Spec 07 §5, 11 §8. The owner: "the reporting portion of the app would know
   that this is inside a LAN and would then be able to further characterize traffic with that context
-  in mind."
+  in mind." Address classes, the SNAT check, the LAN's hosts, makers, chatter, lateral movement,
+  and outside-in first.
 
 ## Phase 3: Release
 

@@ -248,6 +248,29 @@ test('the published copy says what it leaves out', async ({ page }) => {
   await verdict(page, watch);
 });
 
+test('inside a LAN, traffic from outside comes first and lateral movement is raised', async ({
+  page,
+}) => {
+  const watch = await open(page, `file://${join(REPORTS, 'lan.html')}`);
+  await expect(page.locator('.overview .note').first()).toContainText('outside the LAN');
+  const lan = page.locator('#network');
+  await expect(lan.locator('h2')).toContainText('The LAN');
+  await expect(lan).toContainText('203.0.113.80');
+  await expect(lan).toContainText('scanned 24 ports');
+  await expect(lan).toContainText('reached for SMB or RDP');
+  await expect(lan).toContainText('printer');
+  await expect(lan).toContainText('Raspberry Pi Foundation');
+  await expect(lan).toContainText('mDNS');
+  // A host's name is the owner's, but it is shown as text like everything else.
+  await expect(lan).toContainText('<img src=x onerror=__drivebyCanary()>');
+  // The section comes before the timeline.
+  const order = await page.evaluate(() =>
+    [...document.querySelectorAll('main > section')].map((e) => e.id),
+  );
+  expect(order.indexOf('network')).toBeLessThan(order.indexOf('timeline'));
+  await verdict(page, watch);
+});
+
 test('the cut report says it was cut', async ({ page }) => {
   const watch = await open(page, PAGES['cut to budget, file://']);
   await expect(page.locator('.overview .note')).toContainText('cut to fit');
@@ -267,6 +290,7 @@ test('keyboard users reach the sections', async ({ page }) => {
 for (const [what, url, ready] of [
   ['report', PAGES['linked, https://'], '.tale-headline'],
   ['index', INDEX['index, https://'], 'main.index'],
+  ['LAN report', `https://127.0.0.1:${PORT}/lan.html`, '.tale-headline'],
 ] as const) {
   for (const [mode, style] of [
     ['dark', 'dashboard'],

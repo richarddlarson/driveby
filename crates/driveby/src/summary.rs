@@ -469,6 +469,7 @@ pub struct Builder {
     enriched: HashMap<IpAddr, Arc<Enrichment>>,
     rules: Arc<Pack>,
     families: HashMap<String, Option<Family>>,
+    lan: Option<Arc<crate::lan::Lan>>,
 }
 
 impl Builder {
@@ -507,6 +508,7 @@ impl Builder {
             enriched: HashMap::new(),
             rules: Arc::new(Pack::default()),
             families: HashMap::new(),
+            lan: None,
         }
     }
 
@@ -533,6 +535,13 @@ impl Builder {
 
     /// Enriches sources with `tables` (R-013), recording the feeds' versions in the meta.
     #[must_use]
+    /// LAN context (spec 11 §8, R-019): arrivals are counted as internal or external, and the
+    /// capture's frames from internal hosts give their MAC addresses and chatter.
+    pub fn with_lan(mut self, lan: Option<Arc<crate::lan::Lan>>) -> Builder {
+        self.lan = lan;
+        self
+    }
+
     pub fn with_tables(mut self, tables: Arc<Tables>) -> Builder {
         self.summary.meta.feeds.clone_from(&tables.versions);
         self.tables = Some(tables);
@@ -565,6 +574,51 @@ impl Builder {
         &mut self.summary.meta
     }
 
+    /// A frame the capture kept in LAN context: from an internal host, its MAC address (with its
+    /// registered organization) and, when sent to a group, its discovery chatter.
+    fn lan_packet(
+        &mut self,
+        packet: &driveby_parse::pcapng::Packet,
+        frame: Option<&driveby_parse::packet::Frame>,
+    ) {
+        use driveby_parse::packet::Frame;
+        let Some(lan) = self.lan.clone() else { return };
+        let ethernet = (packet.link_type == 1)
+            .then(|| crate::lan::ethernet(&packet.data))
+            .flatten();
+        let (src, group, service) = match frame {
+            Some(Frame::Ip(h)) => (
+                h.src.to_canonical(),
+                ethernet.map_or_else(|| crate::lan::group_address(h.dst), |e| e.group),
+                crate::lan::service(&h.transport),
+            ),
+            // ARP is chatter whether it was broadcast or answered to the sensor.
+            Some(Frame::Arp) => match ethernet.and_then(|e| e.arp_sender) {
+                Some(ip) => (ip, true, "ARP".to_owned()),
+                None => return,
+            },
+            None => return,
+        };
+        if !lan.internal(src) {
+            return;
+        }
+        let at = packet.micros;
+        let source = sketch::address_hash(src);
+        let len = u64::from(packet.original_len);
+        if let Some(e) = ethernet {
+            let mac = crate::lan::mac_text(e.source);
+            let vendor = self.tables.as_ref().and_then(|t| t.vendor(e.source));
+            let key = match vendor {
+                Some(v) => format!("{mac} {src} {v}"),
+                None => format!("{mac} {src}"),
+            };
+            self.dimension("lan_mac", &key, at, len, source);
+        }
+        if group {
+            self.dimension("lan_chatter", &format!("{src} {service}"), at, len, source);
+        }
+    }
+
     fn dimension(&mut self, name: &str, key: &str, at: Micros, bytes: u64, source: u64) {
         self.summary
             .dimensions
@@ -588,6 +642,17 @@ impl Builder {
         self.summary.totals.sources.insert(source);
         self.dimension("source", &src.to_string(), at, len, source);
         self.dimension("port", port, at, len, source);
+        if let Some(class) = crate::lan::class(src) {
+            self.dimension("address_class", class, at, len, source);
+        }
+        if let Some(lan) = &self.lan {
+            let internal = lan.internal(src);
+            let scope = if internal { "internal" } else { "external" };
+            self.dimension("scope", scope, at, len, source);
+            if internal {
+                self.dimension("lan_host", &src.to_string(), at, len, source);
+            }
+        }
         if !payload.is_empty() {
             self.dimension("payload", &payload_key(payload), at, len, source);
         }
@@ -743,7 +808,11 @@ impl Builder {
     /// and scanner tells, and the flows that find SYN-only scans.
     pub fn add_packet(&mut self, packet: &driveby_parse::pcapng::Packet) {
         use driveby_parse::packet::{self, Frame, Transport};
-        let Ok(Frame::Ip(h)) = packet::parse(packet.link_type, &packet.data) else {
+        let frame = packet::parse(packet.link_type, &packet.data);
+        if self.lan.is_some() {
+            self.lan_packet(packet, frame.as_ref().ok());
+        }
+        let Ok(Frame::Ip(h)) = frame else {
             return;
         };
         let Transport::Tcp(tcp) = &h.transport else {

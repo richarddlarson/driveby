@@ -32,6 +32,8 @@ pub const SEEN: &[&str] = &[
     "payload",
     "rule",
     "cve",
+    "lan_host",
+    "lan_chatter",
 ];
 /// The most hashes a set keeps (64 MiB); past it, keys are no longer added.
 pub const MAX_SEEN: usize = 8_000_000;

@@ -22,6 +22,9 @@ use driveby_record::Event;
 
 use crate::summary::Sample;
 
+/// The LAN's hosts, their MAC addresses, and their chatter: never in a published copy (R-019).
+const LAN_TABLES: [&str; 3] = ["lan_host", "lan_mac", "lan_chatter"];
+
 /// The tables a report leaves out when credentials are hidden.
 pub const CREDENTIAL_TABLES: [&str; 3] = ["username", "password", "credential"];
 
@@ -159,7 +162,9 @@ impl Redaction {
 
     /// A table the report leaves out.
     pub fn drops_table(&self, name: &str) -> bool {
-        name == "source" || (self.hide_credentials && CREDENTIAL_TABLES.contains(&name))
+        name == "source"
+            || LAN_TABLES.contains(&name)
+            || (self.hide_credentials && CREDENTIAL_TABLES.contains(&name))
     }
 
     /// How a source address is shown: whole, cut to its network, or not at all.

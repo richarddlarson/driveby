@@ -151,10 +151,11 @@ exclude_sources = []                 # addresses or ranges never captured (e.g. 
 
 [network]
 context = "internet"                 # internet | forwarded | lan (D-011)
-# lan_ranges = ["10.0.0.0/8", "192.168.0.0/16", "fd00::/8"]
+# lan_ranges = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7",
+#               "fe80::/10"]                    # the default (R-019)
 # [[network.host]]
 # name = "printer"
-# mac = "00:11:22:33:44:55"
+# mac = "00:11:22:33:44:55"           # or address = "192.168.1.20"
 
 [storage]
 data_dir = "/var/lib/driveby"

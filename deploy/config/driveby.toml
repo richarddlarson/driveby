@@ -10,10 +10,15 @@ exclude_sources = []                 # addresses or ranges never captured, e.g. 
 
 [network]
 context = "internet"                 # internet | forwarded | lan (D-011)
-# lan_ranges = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fd00::/8", "fe80::/10"]
-# [[network.host]]
+# In LAN context, reports separate traffic from inside and outside the LAN, name its hosts, and
+# raise signs of lateral movement; turn on the "oui" feed ([feeds] enabled) to see who made each
+# network card. The default internal ranges:
+# lan_ranges = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7",
+#               "fe80::/10"]
+# [[network.host]]                   # a name for a host, by its MAC address or its address
 # name = "printer"
 # mac = "00:11:22:33:44:55"
+# address = "192.168.1.20"
 
 [storage]
 data_dir = "/var/lib/driveby"

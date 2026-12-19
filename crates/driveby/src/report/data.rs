@@ -20,7 +20,15 @@ pub const SCHEMA: u32 = 1;
 
 /// The dimensions a report leaves out: the cube goes separately, and sources are listed with
 /// their enrichment instead.
-const SKIP: [&str; 2] = ["cube", "source"];
+const SKIP: [&str; 7] = [
+    "cube",
+    "source",
+    "scope",
+    "address_class",
+    "lan_host",
+    "lan_mac",
+    "lan_chatter",
+];
 
 /// How much of the summary a report keeps; the levels are tried in order until one fits.
 #[derive(Clone, Copy, Debug)]
@@ -111,6 +119,8 @@ pub struct Context<'a> {
     /// The disk is above `[retention] soft_limit` (R-018): said in the local run and rolling
     /// reports, which show the present.
     pub disk: Option<&'a str>,
+    /// Where the sensor sits (R-019).
+    pub network: &'a super::network::Network,
 }
 
 /// Where a report's navigation goes, relative to the page (R-016, D-074). The paths are ones
@@ -239,32 +249,32 @@ struct TableOut {
 type CubeOut = (String, String, String, String, String, String, u64, u64);
 
 #[derive(Serialize)]
-struct SourceOut {
-    address: String,
-    count: u64,
-    bytes: u64,
-    first: u64,
-    last: u64,
-    ports: Vec<(String, u64)>,
-    other_ports: u64,
-    categories: BTreeMap<String, u64>,
+pub(super) struct SourceOut {
+    pub(super) address: String,
+    pub(super) count: u64,
+    pub(super) bytes: u64,
+    pub(super) first: u64,
+    pub(super) last: u64,
+    pub(super) ports: Vec<(String, u64)>,
+    pub(super) other_ports: u64,
+    pub(super) categories: BTreeMap<String, u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    country: Option<String>,
+    pub(super) country: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    place: Option<String>,
+    pub(super) place: Option<String>,
     /// Latitude and longitude in degrees.
     #[serde(skip_serializing_if = "Option::is_none")]
-    coordinates: Option<[f64; 2]>,
+    pub(super) coordinates: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    network: Option<String>,
+    pub(super) network: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    registered: Option<String>,
+    pub(super) registered: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    types: Vec<String>,
+    pub(super) types: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    cloud_region: Option<String>,
+    pub(super) cloud_region: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    lists: Vec<String>,
+    pub(super) lists: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -373,6 +383,7 @@ struct Data<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     rules_version: Option<&'a str>,
     notes: Vec<String>,
+    network: super::network::NetworkOut,
 }
 
 fn ms(t: Micros) -> u64 {
@@ -544,7 +555,7 @@ fn redacted_novelty(
     out
 }
 
-fn source_out(row: &crate::summary::SourceRow) -> SourceOut {
+pub(super) fn source_out(row: &crate::summary::SourceRow) -> SourceOut {
     let e = row.enrichment.as_ref();
     let mut ports: Vec<(String, u64)> = row.ports.iter().map(|(p, n)| (p.clone(), *n)).collect();
     ports.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -792,7 +803,10 @@ fn at_level(summary: &Summary, ctx: &Context<'_>, level: Level, cut: bool) -> St
             })
             .collect(),
     };
-    let notes = notes(ctx, cut, &level);
+    let (network, network_notes) = super::network::build(summary, ctx.network, &level, r);
+    let mut notes = notes(ctx, cut, &level);
+    // What the network says comes first: it changes how everything else reads.
+    notes.splice(0..0, network_notes);
     let previous = ctx.previous.map(|p| Previous {
         period: Period {
             start: ms(p.meta.start),
@@ -851,6 +865,7 @@ fn at_level(summary: &Summary, ctx: &Context<'_>, level: Level, cut: bool) -> St
         feeds: feeds_out(summary, ctx.feeds),
         rules_version: summary.meta.rules_version.as_deref(),
         notes,
+        network,
     };
     serde_json::to_string(&data).unwrap_or_default()
 }

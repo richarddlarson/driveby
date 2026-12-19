@@ -98,6 +98,7 @@ Template:
 - [D-074](#d-074--report-periods-the-index-and-scheduling-as-built-r-016) Report periods, the index, and scheduling as built (R-016)
 - [D-075](#d-075--publishing-and-the-viewer-as-built-r-017) Publishing and the viewer as built (R-017)
 - [D-076](#d-076--retention-the-disk-budget-and-reprocessing-as-built-r-018) Retention, the disk budget, and reprocessing as built (R-018)
+- [D-077](#d-077--network-context-and-the-lan-as-built-r-019) Network context and the LAN as built (R-019)
 <!-- index:end -->
 
 ---
@@ -1900,3 +1901,68 @@ Template:
   that isn't ready, keeps what is left a contiguous recent span. The one-day floor trades a little
   disk for not destroying data in the case where destroying it can't help. Keeping the old novelty
   is the only way reprocessing can't invent "new" findings in the past.
+
+## D-077 — Network context and the LAN as built (R-019)
+- Date: 2026-12-19
+- Status: Proposed
+- Decision:
+  1. **Made while the owner was away** (as D-075 point 1): every point is open to change.
+  2. **Summaries count what the context needs**, when they are made (like enrichment, they record
+     the configuration of their time; `driveby reprocess` applies a new one). The format stays 1.
+     - **`address_class`**, in every context: arrivals from addresses that can't be a real source
+       on the internet, by class: private (RFC 1918, RFC 4193), shared (CGNAT), loopback,
+       link-local, benchmarking, multicast, reserved, unspecified. **Documentation ranges (RFC
+       5737, RFC 3849) aren't flagged.** Test data and examples use them, and a real one is as
+       harmless as any other spoofed address.
+     - In LAN context:
+       - **`scope`** counts arrivals as internal or external by `lan_ranges`;
+       - **`lan_host`** counts arrivals by internal address;
+       - **`lan_mac`** counts the capture's Ethernet frames from internal hosts by MAC address,
+         address, and the organization the IEEE registry gives the MAC's prefix (ARP gives the
+         sender's address);
+       - **`lan_chatter`** counts frames to a group (broadcast or multicast, by the Ethernet
+         destination; by the IP destination on links without one) by host and protocol: mDNS,
+         SSDP, NetBIOS, DHCP, DHCPv6, LLMNR, WS-Discovery, Ubiquiti and Tuya discovery, IPv6
+         neighbor discovery, multicast listener reports, IGMP, ARP, else "UDP <port>".
+     - `lan_host` and `lan_chatter` are first-seen dimensions, so a new host on the LAN, or a host
+       announcing a new service, is listed in "What's new" (spec 11 §8's unexpected services).
+  3. **The default `lan_ranges`** are 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, and
+     fe80::/10. That is spec 07's list; the template had shown fd00::/8 and left out 169.254/16.
+  4. **The report's network section**, read with `[network]` as it is when the report is
+     written:
+     - **internet:** a card of the address classes, "Sources that can't be real on the
+       internet", near the end;
+     - **forwarded:** the same card, and the SNAT check. When one private, shared, or link-local
+       address sent at least 90 % of at least 20 arrivals, a note at the top of the report says the
+       router is rewriting source addresses and nothing about the sources can be known;
+     - **lan:** "The LAN", right after the overview (spec 11 §8: outside-in first). It shows
+       internal and external counts; a card when hosts were raised; the outside sources (with
+       their profiles); every host (name, MAC addresses, maker, arrivals, chatter, ports, and what
+       was raised); and the chatter by host and protocol. A note at the top counts the records
+       from outside.
+  5. **Lateral movement** is raised for a LAN host, from its source row:
+     - it touched 10 or more ports;
+     - it was classified `credential` (logins);
+     - it reached for 445, 139, or 3389 (SMB or RDP);
+     - it was classified `exploit` or `malware`.
+
+     Raised hosts sort first. Only the sensor's view exists, so "many hosts" and "between
+     workstations" can't be seen; a host that reaches for the sensor's SMB is already one
+     workstation reaching for another.
+  6. **Names** come from `[[network.host]]` by address or by MAC address (in any letter case), as
+     the configuration says when the report is written. Host names the hosts announce (mDNS,
+     NetBIOS, DHCP) are **not read**: parsing them is more hostile input for little gain, and the
+     owner's own names do the job. They can be added later.
+  7. **Vendors need the `oui` feed**, which stays off by default (D-071): turning it on is a
+     download from the IEEE, which is the owner's call. The LAN section says how to turn it on
+     when a report has no vendors. The feed's parser existed; now the tables read it.
+  8. **Published copies** keep the counts, the classes, the SNAT check (its address cut like any
+     source), and the outside sources (redacted like the other sources). They leave out the LAN's
+     hosts, MAC addresses, makers, names, and chatter, and `lan_host`, `lan_mac`, and
+     `lan_chatter` in "What's new"; the section says so.
+- Why: Spec 07 §5 and spec 11 §8, built, and the owner's word for R-019: "the reporting portion of
+  the app would know that this is inside a LAN and would then be able to further characterize
+  traffic with that context in mind." Counting in the summaries, as dimensions, means rollups and
+  every report period get the LAN view at no extra cost, and the section reads only what the
+  summary kept. A LAN's layout is the owner's private business, hence what published copies leave
+  out.

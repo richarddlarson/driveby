@@ -389,10 +389,178 @@ fn config(dir: &Path) -> driveby_config::Config {
     driveby_config::parse(text.as_bytes()).unwrap().config
 }
 
+/// A pcapng block, its body padded to 32 bits.
+fn block(out: &mut Vec<u8>, kind: u32, body: &[u8]) {
+    let padded = body.len().div_ceil(4) * 4;
+    let total = u32::try_from(padded + 12).unwrap();
+    out.extend_from_slice(&kind.to_le_bytes());
+    out.extend_from_slice(&total.to_le_bytes());
+    out.extend_from_slice(body);
+    out.resize(out.len() + padded - body.len(), 0);
+    out.extend_from_slice(&total.to_le_bytes());
+}
+
+/// The start of a capture file: a section and one Ethernet interface.
+fn pcapng_header() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut shb = 0x1A2B_3C4Du32.to_le_bytes().to_vec();
+    shb.extend_from_slice(&[1, 0, 0, 0]);
+    shb.extend_from_slice(&u64::MAX.to_le_bytes());
+    block(&mut out, 0x0A0D_0D0A, &shb);
+    let mut idb = 1u16.to_le_bytes().to_vec();
+    idb.extend_from_slice(&[0, 0]);
+    idb.extend_from_slice(&256u32.to_le_bytes());
+    block(&mut out, 1, &idb);
+    out
+}
+
+/// An Enhanced Packet Block holding `frame` at `at`.
+fn packet(at: Micros, frame: &[u8]) -> Vec<u8> {
+    let len = u32::try_from(frame.len()).unwrap();
+    let mut epb = 0u32.to_le_bytes().to_vec();
+    epb.extend_from_slice(&u32::try_from(at >> 32).unwrap().to_le_bytes());
+    epb.extend_from_slice(&u32::try_from(at & 0xffff_ffff).unwrap().to_le_bytes());
+    epb.extend_from_slice(&len.to_le_bytes());
+    epb.extend_from_slice(&len.to_le_bytes());
+    epb.extend_from_slice(frame);
+    let mut out = Vec::new();
+    block(&mut out, 6, &epb);
+    out
+}
+
+/// A broadcast ARP request from `ip` at `mac`.
+fn arp(mac: [u8; 6], ip: [u8; 4]) -> Vec<u8> {
+    let mut f = vec![0xff; 6];
+    f.extend_from_slice(&mac);
+    f.extend_from_slice(&[0x08, 0x06, 0, 1, 8, 0, 6, 4, 0, 1]);
+    f.extend_from_slice(&mac);
+    f.extend_from_slice(&ip);
+    f.extend_from_slice(&[0; 6]);
+    f.extend_from_slice(&[192, 168, 1, 1]);
+    f
+}
+
+/// A UDP datagram from `ip` at `mac` to the multicast group `group`.
+fn multicast(mac: [u8; 6], ip: [u8; 4], group: [u8; 4], port: u16, payload: &[u8]) -> Vec<u8> {
+    let [_, g2, g3, g4] = group;
+    let mut f = vec![0x01, 0x00, 0x5e, g2 & 0x7f, g3, g4];
+    f.extend_from_slice(&mac);
+    f.extend_from_slice(&[0x08, 0x00]);
+    let total = u16::try_from(28 + payload.len()).unwrap();
+    f.extend_from_slice(&[0x45, 0]);
+    f.extend_from_slice(&total.to_be_bytes());
+    f.extend_from_slice(&[0, 0, 0, 0, 1, 17, 0, 0]);
+    f.extend_from_slice(&ip);
+    f.extend_from_slice(&group);
+    f.extend_from_slice(&port.to_be_bytes());
+    f.extend_from_slice(&port.to_be_bytes());
+    f.extend_from_slice(&u16::try_from(8 + payload.len()).unwrap().to_be_bytes());
+    f.extend_from_slice(&[0, 0]);
+    f.extend_from_slice(payload);
+    f
+}
+
+/// A sensor inside a LAN (R-019): a host scanning it, one reaching for SMB and RDP, chatter, and
+/// one source from outside, which in a LAN means a hole in the perimeter. Writes
+/// `reports/lan.html`.
+fn lan_corpus(dir: &Path, end: Micros) {
+    use std::io::Write as _;
+    let data = dir.join("lan");
+    let raw = data.join("raw/lan");
+    std::fs::create_dir_all(&raw).unwrap();
+    let oui = data.join("feeds/oui/20261201T000000Z");
+    std::fs::create_dir_all(&oui).unwrap();
+    std::fs::write(
+        oui.join("data"),
+        "Registry,Assignment,Organization Name,Organization Address\n\
+         MA-L,B827EB,Raspberry Pi Foundation,Mitchell Wood House Caldecote GB CB23 7NU\n",
+    )
+    .unwrap();
+    std::fs::write(oui.join("meta.json"), "{}").unwrap();
+    let start = end - 6 * HOUR;
+    let mut writer = JsonlWriter::new(raw.clone(), Source::Listen, SegmentLength::M5);
+    let mut events = Vec::new();
+    for (i, port) in (20..44u16).enumerate() {
+        let at = start + i as u64 * MIN;
+        events.push(conn(i as u64, "192.168.1.50", port, at, b""));
+    }
+    for i in 0..6u64 {
+        let port = if i % 2 == 0 { 445 } else { 3389 };
+        events.push(conn(
+            100 + i,
+            "192.168.1.60",
+            port,
+            start + HOUR + i * MIN,
+            b"",
+        ));
+    }
+    events.push(conn(
+        200,
+        "203.0.113.80",
+        22,
+        start + 2 * HOUR,
+        b"SSH-2.0-Go
+",
+    ));
+    for mut event in events {
+        let at = crate::summary::Builder::time_of(&event).max(event.ts());
+        writer.write(&mut event, at).unwrap();
+    }
+    writer.close().unwrap();
+    let mut files = driveby_record::SegmentFiles::new(raw, Source::Capture, SegmentLength::M5);
+    files.set_header(pcapng_header());
+    let pi = |n: u8| [0xb8, 0x27, 0xeb, 0, 0, n];
+    for i in 0..12u64 {
+        let at = start + 3 * HOUR + i * 5 * MIN;
+        let frame = match i % 3 {
+            0 => arp(pi(0x60), [192, 168, 1, 60]),
+            1 => multicast(pi(0x70), [192, 168, 1, 70], [224, 0, 0, 251], 5353, b"mdns"),
+            _ => multicast(
+                pi(0x70),
+                [192, 168, 1, 70],
+                [239, 255, 255, 250],
+                1900,
+                b"M-SEARCH * HTTP/1.1\r\n\r\n",
+            ),
+        };
+        let (file, _) = files.file_for(at).unwrap();
+        file.write_all(&packet(at, &frame)).unwrap();
+    }
+    files.close().unwrap();
+    let text = format!(
+        "[sensor]\nid = \"lan\"\n[storage]\ndata_dir = \"{}\"\n[reports]\ndir = \"{}\"\n\
+         [retention]\nsoft_limit = \"1TiB\"\nhard_limit = \"2TiB\"\n\
+         [feeds]\nenabled = [\"oui\"]\n\
+         [network]\ncontext = \"lan\"\n\
+         [[network.host]]\nname = \"printer\"\naddress = \"192.168.1.60\"\n\
+         [[network.host]]\nname = '<img src=x onerror={CANARY}>'\nmac = \"B8:27:EB:00:00:70\"\n",
+        data.display(),
+        dir.join("lan-reports").display(),
+    );
+    let config = driveby_config::parse(text.as_bytes()).unwrap().config;
+    assert_eq!(
+        crate::pipeline::run(&config, false, false),
+        std::process::ExitCode::SUCCESS
+    );
+    let options = super::Options {
+        request: crate::period::Request {
+            last: Some("24h"),
+            ..crate::period::Request::default()
+        },
+        standalone: false,
+        out: Some(&dir.join("reports/lan.html")),
+    };
+    assert_eq!(
+        super::run(&config, &options),
+        std::process::ExitCode::SUCCESS
+    );
+}
+
 /// Builds the corpus's reports in `$DRIVEBY_REPORT_FIXTURES`: what `driveby run` writes (the
 /// index, `periods/`, `latest/`, and their published copies in `data/published/`, R-017),
 /// `reports/custom/*.html` with the UI beside them,
-/// `reports/standalone.html`, and `reports/cut.html` (a tiny size budget).
+/// `reports/standalone.html`, `reports/cut.html` (a tiny size budget), and `reports/lan.html` (a
+/// sensor inside a LAN, R-019).
 #[test]
 #[ignore = "run by cargo xtask ui, for the browser tests"]
 fn report_corpus() {
@@ -437,4 +605,5 @@ fn report_corpus() {
     );
     config.reports.max_data = driveby_config::units::Size(20_000);
     run(&config, &last(false, Some(&dir.join("reports/cut.html"))));
+    lan_corpus(&dir, end);
 }

@@ -13,6 +13,7 @@ mod egress;
 mod feeds;
 mod firewall;
 mod init;
+mod lan;
 mod novelty;
 mod period;
 mod pipeline;

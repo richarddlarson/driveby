@@ -167,6 +167,21 @@ R-018 (D-076) added the following:
 - The command tests and the report corpus set size limits, so the disk of the machine that runs
   them can't change what they do.
 
+R-019 (D-077) added the following:
+- The corpus has a second sensor inside a LAN: a host scanning 24 ports, one reaching for SMB and
+  RDP, chatter (ARP, mDNS, SSDP) in Ethernet capture frames, an `oui` feed, an outside source, and
+  a host name that is markup. It writes `reports/lan.html`.
+- A browser test checks that the LAN section comes before the timeline. It also checks that the
+  outside source, the raised hosts, the names, the maker, and the chatter are shown, with the
+  markup name as text. axe-core checks the page in all six looks.
+- Unit tests:
+  - address classes, LAN ranges, and Ethernet and ARP headers (cut short too);
+  - the SNAT check;
+  - the internet card;
+  - hosts named by MAC address and raised for scanning and SMB;
+  - the published copy, which leaves the hosts out;
+  - the UI's reading of the section, with a default for older reports.
+
 ## 7. Packaging and deployment checks
 - `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
   units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.

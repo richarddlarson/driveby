@@ -67,7 +67,10 @@ Sections, in order; each can be collapsed, and each summary links to the detail 
     URLhaus or ThreatFox status if that key is set.
 11. **What's new.** Everything seen for the first time on this sensor, and bursts (spec 11 §7).
 12. **LAN** (LAN context only): internal hosts, lateral-movement findings, discovery chatter,
-    outside-in traffic (spec 11 §8).
+    outside-in traffic (spec 11 §8). As built (R-019, D-077): it comes right after the overview
+    in LAN context. In the other contexts a "Network" section near the end shows sources that
+    can't be real on the internet, and in `forwarded` a note at the top tells when the router
+    rewrites sources.
 13. **Request viewer.** Any record can be opened: decoded fields, headers, and the raw bytes as an
     escaped text view and a hex view, never rendered.
 14. **Health.** Sensor uptime and gaps, drops by reason, kernel capture drops, parse errors, feed

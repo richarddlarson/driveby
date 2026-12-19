@@ -27,6 +27,48 @@ describe('readReportData', () => {
     expect(result.data.sources[0]?.place).toBeNull();
   });
 
+  it('reads the network section, and defaults it for older reports', () => {
+    const old = readReportData(page(JSON.stringify(RAW)));
+    if (!old.ok) throw new Error(old.error);
+    expect(old.data.network).toEqual({ context: 'internet', classes: [], snat: null, lan: null });
+    const lan = {
+      ...RAW,
+      network: {
+        context: 'lan',
+        classes: [['private', 3]],
+        lan: {
+          internal: 3,
+          external: 1,
+          outside: [],
+          hosts: [
+            {
+              address: '192.168.1.20',
+              name: 'printer',
+              macs: ['b8:27:eb:01:02:03'],
+              count: 3,
+              chatter: 9,
+              ports: 12,
+              flags: ['scanned 12 ports'],
+            },
+          ],
+          chatter: [{ address: '192.168.1.20', service: 'mDNS', count: 9, first: 1, last: 2 }],
+          vendors: false,
+          left_out: false,
+        },
+      },
+    };
+    const result = readReportData(page(JSON.stringify(lan)));
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.network.lan?.hosts[0]?.name).toBe('printer');
+    expect(result.data.network.lan?.hosts[0]?.vendor).toBeNull();
+    expect(result.data.network.lan?.chatter[0]?.name).toBeNull();
+    expect(result.data.network.classes).toEqual([['private', 3]]);
+    // A bad row is dropped, as everywhere: one bad row shouldn't hide a report.
+    const broken = { ...RAW, network: { context: 'lan', classes: ['private', ['loopback', 2]] } };
+    const read = readReportData(page(JSON.stringify(broken)));
+    expect(read.ok && read.data.network.classes).toEqual([['loopback', 2]]);
+  });
+
   it('reports a page without data, or with broken data', () => {
     expect(readReportData(page(null)).ok).toBe(false);
     expect(readReportData(page('{not json')).ok).toBe(false);

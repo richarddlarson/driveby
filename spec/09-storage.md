@@ -202,7 +202,10 @@ hour rollups and longer `bursts`; the format stayed 1. **R-015 (D-073)** added t
 dimension (category, country, network, port, protocol, and source type together, for the report's
 filters), each source row's counts by category, and the dimensions `crawler_verified` and
 `crawler_unverified`; the format stayed 1. **R-016 (D-074)** added the `sensor` series: minutes
-with a `stats` event, by source (`listen`, `capture`), from which reports find outages. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
+with a `stats` event, by source (`listen`, `capture`), from which reports find outages. **R-019
+(D-077)** added `address_class` (sources that can't be real on the internet) in every context, and
+in LAN context `scope`, `lan_host`, `lan_mac` (MAC, address, and registered maker), and
+`lan_chatter` (host and discovery protocol); the format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
 the newest two kept.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period

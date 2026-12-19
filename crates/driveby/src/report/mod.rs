@@ -6,6 +6,7 @@
 pub mod data;
 pub mod index;
 pub mod manifest;
+mod network;
 pub mod page;
 pub mod periodic;
 pub mod published;
@@ -184,6 +185,8 @@ pub struct Shared {
     pub publish: Option<published::Tree>,
     /// The soft limit's warning, if the disk is above it when the reports are written.
     pub disk: Option<String>,
+    /// Where the sensor sits (R-019).
+    pub network: network::Network,
 }
 
 impl Shared {
@@ -214,6 +217,7 @@ impl Shared {
                 .collect(),
             publish: published::Tree::new(config),
             disk: crate::retention::soft_limit_warning(config),
+            network: network::Network::from_config(config),
         })
     }
 
@@ -379,6 +383,7 @@ pub fn write(shared: &mut Shared, job: &Job<'_>) -> Result<Option<Written>, Stri
         feeds: &shared.feeds,
         redact: None,
         disk: shared.disk.as_deref(),
+        network: &shared.network,
     };
     let (path, standalone, below) = match &job.place {
         Place::Reports { path, standalone } => {

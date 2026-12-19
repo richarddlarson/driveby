@@ -46,7 +46,8 @@ choosing one of the built-in formats (MMDB, CIDR list, JSON ranges of a known sh
 the configuration (which `egress` then allowlists, §5).
 
 **As built (R-013, D-071).**
-- **The catalog** has the 33 feeds D-071 lists, all on by default except `oui`.
+- **The catalog** has the 33 feeds D-071 lists, all on by default except `oui`. Since R-019
+  (D-077), LAN context reads `oui` for the makers of the LAN's network cards.
 - **Left out:**
   - the JA4 database, which has no free download;
   - Azure's ranges, which have no stable address;
