@@ -106,7 +106,10 @@ fixed path with an empty environment, D-060),
 ## 4. Handling traffic data (D-039)
 - **Terminals:** one sanitizer for everything `driveby` prints (spec 13 §2).
 - **HTML:** spec 12 §6.
-- **Files:** names are built from times and fixed words only (spec 09 §3).
+- **Files:** names are built from times and fixed words only (spec 09 §3). In `raw/`, which the
+  sensors' group can write, the reporter follows no links, opens only regular files with one link
+  (without blocking on a FIFO), creates with `O_EXCL`, renames without replacing, and trusts a
+  sealed file only if the data folder's owner owns it (D-062).
 - **Programs:** never an argument to an external program (§3).
 - **Patterns:** traffic data is never compiled into a regex or used as a format string.
 - **URLs and names:** defanged in every output; never followed (spec 10 §5).

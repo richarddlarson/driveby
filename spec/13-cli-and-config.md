@@ -63,8 +63,13 @@ and the key's mode and owner, the capture's interfaces, and the time zone. `stat
 sensor and source, whether it is recording, the last minute's counters, disk use, and warnings.
 `dump` shows the last 15 minutes by default: one line per event in the report time zone, then the
 first 512 payload bytes, escaped; `--json` shows everything, ASCII only. Packet captures
-(`--decode`, R-012) and sealed files (R-011) are counted and named, not shown yet; `--filter` comes
-with the parsers.
+(`--decode`, R-012) are counted and named, not shown yet; `--filter` comes with the parsers.
+
+**As built (R-011, D-062).** `driveby run` takes the lock, seals, summarizes, and rolls up; it says
+what it did, writes `state/last-run.json` for `status`, and exits with 1 if a file couldn't be
+sealed or a sealed file was changed. Reports, publishing, and pruning join it with R-016 to R-018.
+`driveby seal` runs the seal step alone. `dump` reads sealed files as well as open and closed
+ones.
 
 **Output.** Everything printed to a terminal passes through one sanitizer that escapes control
 characters, bidirectional overrides, and invalid UTF-8 (D-039). `--json` outputs are JSON with the

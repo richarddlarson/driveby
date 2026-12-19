@@ -142,6 +142,15 @@ folders `…/18/14/` and `…/18/15/`.
 Any failure leaves the original in place and is reported by `driveby status`. A sealed file whose
 hash no longer matches the seal log is reported as tampered (spec 05 §2).
 
+**As built (R-011, D-062).** The compressed copy is written to `.<sealed name>.tmp` (a name readers
+ignore) and logged before it is renamed into place. A crash that leaves both files is finished on
+the next run if they match, and reported if they don't. An open file is sealed as recovered once
+its segment ended a whole segment ago and it has been quiet for two minutes. The reporter reaches
+hour folders one name at a time without following links, opens only regular files with one link,
+and trusts a sealed file only if the data folder's owner owns it. Sealed files are hashed as they
+are read (by summaries, and by `dump`'s reader); a mismatch with the log is reported by
+`driveby run` and `driveby status`.
+
 ## 6. Summaries and rollups (D-019)
 A **summary** is everything a report needs about one segment, enriched and classified once:
 - **meta:** sensor, segment, record schema versions read, DriveBy version, rule pack version, the
@@ -167,6 +176,17 @@ sketches merge, top-K tables merge and truncate, samples are re-chosen. Hour rol
 built when an hour's last summary exists; day and month rollups use the report time zone (D-040)
 and are rebuilt if the time zone changes. A report reads the largest rollups that fit its period and
 summaries for the edges.
+
+**As built (R-011, D-062).** Summary format 1 holds totals; the dimensions `source`, `port`,
+`payload`, and `sni`; series by transport and port; the top sources; samples (all `unclassified`
+until R-014, payloads cut to 16 KiB); and health. Parsers, feeds, and rules (R-012 to R-014) add
+the other dimensions. A segment is summarized once the next segment has closed and its own files
+are sealed. Each row's distinct-source sketch has precision 10 and is sparse while small; the
+totals' has precision 14. Hour rollups are built once an hour has passed and every segment in them
+is summarized. Days come from hours (and from summaries for part hours in zones a half or quarter
+hour from UTC); months come from days. Series steps are 1 minute in summaries, 5 minutes in hours,
+and 1 hour in days and months. Files are zstd-compressed JSON, written through a temporary file
+and a rename.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period
 from raw data with the current feeds and rules (for example after adding a key for a better geo

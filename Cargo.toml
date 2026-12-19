@@ -50,6 +50,8 @@ serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "signal", "sync", "time"] }
+# libzstd, built from its bundled source; no legacy formats, no dictionary builder (D-018, D-062).
+zstd = { version = "0.14", default-features = false }
 
 # One release profile for every program (D-047): a panic aborts (spec 17 §2).
 [profile.release]

@@ -9,7 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 (second session; PRs #5 to #7 merged; R-010 on its branch):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 (second session; PRs #5 to #8 merged; R-011 on its branch):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -38,7 +38,13 @@ Then, at the owner's word, **R-010, done** (D-061, Proposed): `driveby init`, `c
 check|show`, `status`, and `dump`, with the owner's choices for `init` (three questions, a refusal
 that prints the `useradd` commands, a `localhost` certificate). Also found: spec 09 §7 didn't say
 what a size `soft_limit` measures (now DriveBy's own data; a percentage measures the disk).
-**Next:** R-011 (sealing, summaries, and rollups).
+Then, at the owner's word, PR #8 was merged by `ci-shipper` once green, and **R-011 is done**
+(D-062, Proposed): sealing with a read-back check and a log written before the rename, summaries
+and rollups, and `driveby run` for those steps. Found while building it: `raw/` is writable by the
+sensors' group, so the reporter now treats its links and odd files as hostile; per-key sketches at
+precision 14 would not fit a Raspberry Pi (precision 10, sparse); and the `zstd` crate is
+BSD-3-Clause, not MIT (spec 05 corrected).
+**Next:** R-012 (parsers and protocol identification).
 Waiting on the owner: Q1 to Q7 and the earlier Proposed decisions (D-001 to D-052), when
 convenient.
 
@@ -141,7 +147,11 @@ moves there (newest first) and is replaced by the new one.
   `--filter` to R-012.
 
 ### R-011 — Sealing, summaries, and rollups
-- **Status:** Planned. Spec 09 §5–6. Includes the HyperLogLog and top-K types with property tests.
+- **Status:** Done (2026-12-18; D-062). Spec 09 §5–6. `driveby seal`, and `driveby run`'s first
+  steps (seal, summarize, roll up) under the run lock; summary format 1 with what the raw records
+  hold (protocols, enrichment, and categories join with R-012 to R-014); hour, day, and month
+  rollups; the `HyperLogLog` and top-K types with property tests; safe handling of `raw/`; tamper
+  detection as sealed files are read.
 
 ### R-012 — Parsers and protocol identification
 - **Status:** Planned. Spec 11 §2–5. HTTP, TLS and JA4, SSH and HASSH, pcapng and packet headers, the

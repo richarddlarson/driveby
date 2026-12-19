@@ -196,3 +196,121 @@ fn the_configuration_is_shown_and_checked() {
     assert!(stderr.contains("error: listen.tls_certificate"), "{stderr}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Connections from three hours ago, closed as a sensor closes its segments.
+fn record_past(dir: &Path) -> u64 {
+    let sensor = dir.join("data/raw/test1");
+    std::fs::create_dir_all(&sensor).unwrap();
+    let mut writer = JsonlWriter::new(sensor, Source::Listen, SegmentLength::M5);
+    let start = now_micros() - 3 * 3_600_000_000;
+    let mut n = 0;
+    for i in 0..20u64 {
+        let at = start + i * 60_000_000;
+        let conn = Conn {
+            v: 1,
+            ts: at + 1_000_000,
+            seq: 0,
+            id: ConnId([u8::try_from(i).unwrap(); 16]),
+            start: at,
+            end: at + 1_000_000,
+            src: format!("203.0.113.{}", i % 4 + 1).parse().unwrap(),
+            sport: 40000,
+            dst: "198.51.100.2".parse().unwrap(),
+            dport: 22,
+            orig_dport: None,
+            mode: Mode::Banner,
+            preset: Some("ssh".to_owned()),
+            tls: None,
+            rx: Bytes(b"SSH-2.0-libssh\r\n".to_vec()),
+            rx_len: 16,
+            rx_truncated: false,
+            rx_omitted: None,
+            chunks: Vec::new(),
+            tx_len: 0,
+            replies: 0,
+            greeted: true,
+            close: Close::PeerClosed,
+        };
+        writer
+            .write(&mut Event::Conn(conn), at + 1_000_000)
+            .unwrap();
+        n += 1;
+    }
+    writer.close().unwrap();
+    n
+}
+
+fn files_named(dir: &Path, suffix: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.to_string_lossy().ends_with(suffix) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn a_run_seals_and_summarizes() {
+    let dir = temp("run");
+    let config = write_config(&dir, &dir);
+    let recorded = record_past(&dir);
+
+    let run = driveby(&config, &["run"]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{stderr}");
+    let stdout = String::from_utf8(run.stdout).unwrap();
+    assert!(stdout.starts_with("driveby run: sealed "), "{stdout}");
+    let sealed = files_named(&dir.join("data/raw"), ".jsonl.zst");
+    assert!(sealed.len() >= 4, "{sealed:?}");
+    assert_eq!(
+        files_named(&dir.join("data/raw"), ".jsonl"),
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+        files_named(&dir.join("data/summary"), ".summary.json.zst").len(),
+        sealed.len()
+    );
+    assert!(
+        !files_named(&dir.join("data/rollup"), ".json.zst").is_empty(),
+        "an hour rollup"
+    );
+
+    // dump reads the sealed files.
+    let dump = driveby(&config, &["dump", "--json", "--last", "4h"]);
+    assert!(dump.status.success());
+    assert_eq!(
+        String::from_utf8(dump.stdout).unwrap().lines().count() as u64,
+        recorded
+    );
+
+    let status = driveby(&config, &["status", "--json"]);
+    let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status["last_run"]["sealed"], sealed.len());
+
+    // A second run at once has nothing to do; a sealed file changed afterwards is reported.
+    let again = driveby(&config, &["run"]);
+    assert!(again.status.success());
+    let target = &sealed[0];
+    let other = zstd::encode_all(&b"{}\n"[..], 3).unwrap();
+    std::fs::remove_file(target).unwrap();
+    std::fs::write(target, other).unwrap();
+    for summary in files_named(&dir.join("data/summary"), ".summary.json.zst") {
+        std::fs::remove_file(summary).unwrap();
+    }
+    let tampered = driveby(&config, &["run"]);
+    assert_eq!(tampered.status.code(), Some(1));
+    let stderr = String::from_utf8(tampered.stderr).unwrap();
+    assert!(stderr.contains("doesn't match the seal log"), "{stderr}");
+    let status = driveby(&config, &["status"]);
+    let shown = String::from_utf8(status.stdout).unwrap();
+    assert!(shown.contains("changed after sealing"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
