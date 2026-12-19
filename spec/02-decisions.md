@@ -1297,7 +1297,7 @@ Template:
 
 ## D-072 — Rule pack, classification, and what's new as built (R-014)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **The owner's answers (2026-12-19).** The new feeds were downloaded once each from the
      development machine to check their formats and terms (kept outside the repository, never
@@ -1474,6 +1474,5 @@ Template:
   any of them. A record has one story: who sent it outranks what it sent, so a scanner's safe checks
   are never counted as attacks. Deriving the Nuclei index at download keeps 37 MB of templates out of
   every run.
-- Waiting on the owner:
-  - The five new feeds and their sources: what DriveBy downloads.
-  - The category order and the AI-agent claim: what reports show.
+- The owner accepted it as written (2026-12-19), the five new feeds and the category order
+  included.

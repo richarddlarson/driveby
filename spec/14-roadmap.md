@@ -91,7 +91,7 @@ point 3), and PR #14 recorded that and D-071's acceptance.
 
 Then the owner started R-014. They chose one download of each new feed from the development
 machine, and OpenFilters' `internet-scanners` repository, daily, for the research-scanner ranges.
-**R-014 is done** (D-072, Proposed; on branch `session/2026-12-19-rules`, not yet pushed):
+**R-014 is done** (D-072, accepted by the owner the same day):
 - a YAML rule format, matched in linear time (`regex`, Aho–Corasick), read with `serde-saphyr`
   under enforced budgets;
 - 88 rules across every category a rule can give, each with examples that `cargo test` runs, and
@@ -114,10 +114,7 @@ Found while building it:
 
 **Next:** R-015 (the report UI).
 
-Waiting on the owner:
-- a review of D-072, in particular the five new feeds (what DriveBy downloads) and the category
-  order (what reports show);
-- whether to push the branch and open a PR.
+Waiting on the owner: nothing.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -238,7 +235,7 @@ moves there (newest first) and is replaced by the new one.
   feeds (research scanners, Nuclei, `uap-core`, crawler user-agents) moved to R-014.
 
 ### R-014 — Rule pack, classification, and novelty
-- **Status:** Done (2026-12-19, D-072, Proposed). Spec 11 §6–7; the research-scanner ranges come
+- **Status:** Done (2026-12-19, D-072, accepted). Spec 11 §6–7; the research-scanner ranges come
   from the OpenFilters feed (the owner's choice), not `rules/scanners.yaml`. Planned as: the rule format and its YAML parser (a decision), the first rule
   pack (every category), Nuclei and KEV mapping, first-seen sets, burst detection,
   `driveby rules coverage`; and the feeds R-013 left for it (D-071): research-scanner ranges
