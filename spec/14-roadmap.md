@@ -9,7 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 (second session; PRs #5 and #6, both merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 (second session; PRs #5 to #7 merged; R-010 on its branch):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -34,8 +34,11 @@ owner's choices. CI now installs `nftables` and lifts Ubuntu's AppArmor restrict
 namespaces, so the capture, all-ports, and firewall namespace tests run there (confirmed on both
 architectures). Then the owner reviewed D-053 to D-060 and accepted all of them as written,
 keeping the 1 GiB and 4 MiB defaults, `ring`, and the dropped fragments.
-**Next:** R-010 (the `driveby` command: `init`, which also writes the TLS certificate, `config`,
-`status`, `dump`).
+Then, at the owner's word, **R-010, done** (D-061, Proposed): `driveby init`, `config
+check|show`, `status`, and `dump`, with the owner's choices for `init` (three questions, a refusal
+that prints the `useradd` commands, a `localhost` certificate). Also found: spec 09 §7 didn't say
+what a size `soft_limit` measures (now DriveBy's own data; a percentage measures the disk).
+**Next:** R-011 (sealing, summaries, and rollups).
 Waiting on the owner: Q1 to Q7 and the earlier Proposed decisions (D-001 to D-052), when
 convenient.
 
@@ -130,9 +133,12 @@ moves there (newest first) and is replaced by the new one.
 ## Phase 2: The reporter
 
 ### R-010 — `driveby` command skeleton: init, config, status, dump
-- **Status:** Planned. Spec 13 §2. `driveby init` writes the TLS certificate the listener's banner
-  mode needs (moved here from R-006): ECDSA P-256 with `rcgen`, key mode `0600` owned by
-  `driveby-sensor`.
+- **Status:** Done (2026-12-18; D-061). Spec 13 §2. `driveby init` (three questions; refuses
+  without the accounts and prints the commands; the configuration, the folders with their owners
+  and modes, and a `localhost` ECDSA P-256 certificate whose key is `0600` and owned by
+  `driveby-sensor`), `config check|show`, `status` (`--json`), and `dump` (`--json`; payloads
+  escaped). Matching the run timer to the segment length moves to R-016; `dump --decode` and
+  `--filter` to R-012.
 
 ### R-011 — Sealing, summaries, and rollups
 - **Status:** Planned. Spec 09 §5–6. Includes the HyperLogLog and top-K types with property tests.

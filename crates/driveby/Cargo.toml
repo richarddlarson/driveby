@@ -14,3 +14,10 @@ workspace = true
 [dependencies]
 clap = { version = "4", features = ["derive", "string"] }
 driveby-config.workspace = true
+driveby-record.workspace = true
+jiff.workspace = true
+rcgen.workspace = true
+rustix = { workspace = true, features = ["fs", "process", "rand"] }
+serde.workspace = true
+serde_json.workspace = true
+toml = { workspace = true, features = ["display"] }

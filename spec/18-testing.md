@@ -65,6 +65,12 @@ far: `record_reader`, `config`, `segment_name` (R-004).
   service; an SSH session in its own environment and in a parent's). Both skip without user
   namespaces or `nft`. CI installs `nftables` and lifts Ubuntu's AppArmor restriction on
   unprivileged user namespaces on its runners, so the namespace tests run there rather than skip.
+- **The `driveby` command (as built, D-061):** `crates/driveby/tests/command.rs` runs `dump`,
+  `status`, and `config show|check` on a synthetic data folder whose records hold escape
+  sequences, invalid UTF-8, and a bidirectional override; nothing unescaped may reach the output,
+  `--json` must be ASCII and parse back, and `config show` must parse back to the same settings.
+  `init` is tested in-process against a stand-in `/etc/passwd` that names the current user, so it
+  runs without root.
 - **The reporter end to end:** `driveby run` over a corpus-built data folder with fixture feeds;
   golden summaries and report data compared as `insta` snapshots.
 - **Egress:** the full run with a recording fake network layer; the test fails if any request goes to

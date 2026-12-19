@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::units::Duration;
 
 /// Where one client message ends, so the listener knows when to send the next reply.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Framing {
     /// An HTTP head: up to and including `\r\n\r\n`.
@@ -21,7 +21,7 @@ pub enum Framing {
 }
 
 /// Whether a port terminates TLS when the client starts a handshake.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TlsMode {
     /// If the first byte is `0x16`, complete the handshake with the instance's certificate.
@@ -54,7 +54,7 @@ pub struct Preset {
 /// A preset as written in the configuration (`[listen.preset.<name>]`). Byte strings are text
 /// with the escapes `\r`, `\n`, `\t`, `\0`, `\\`, and `\xNN` (write them in single-quoted TOML
 /// strings, which leave backslashes alone).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PresetConfig {
     /// The greeting.
