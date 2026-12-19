@@ -80,6 +80,7 @@ Template:
 - [D-056](#d-056--the-listener-as-built-sockets-tasks-the-writer-thread-and-memory) The listener as built: sockets, tasks, the writer thread, and memory
 - [D-057](#d-057--banner-mode-and-tls-termination-as-built) Banner mode and TLS termination as built
 - [D-058](#d-058--sensor-hardening-and-the-listener-unit-as-built) Sensor hardening and the listener unit as built
+- [D-059](#d-059--packet-capture-as-built) Packet capture as built
 <!-- index:end -->
 
 ---
@@ -845,3 +846,24 @@ Template:
   above was found by running the listener under the real filter or the real unit: the shutdown
   kill, musl's different calls, and the setgid refusal would each have stopped the sensor in
   production.
+
+## D-059 — Packet capture as built
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `driveby-capture` (R-008) follows spec 07 §2 with these choices. One packet socket per
+  interface, opened with protocol 0, filtered, then bound, so nothing is queued unfiltered; the
+  original length comes from `PACKET_AUXDATA` and the time from `SO_TIMESTAMP`. Interfaces are
+  recorded as Ethernet (link type 1) or, for `tun` and WireGuard, raw IP (101) instead of Linux
+  cooked capture; other link types are refused. The filter drops TCP and UDP fragments after the
+  first and IPv6 packets behind extension headers, because neither can be checked against
+  `exclude_ports`; ARP is kept only in LAN context and other link-layer protocols never. At most
+  64 `exclude_ports` and 64 `exclude_sources`. Threads: a reader per interface and a writer with a
+  bounded queue; stop signals are blocked and taken with `sigtimedwait` (no handler). Its
+  `capture-stats` file also holds its `sensor` start and stop events. Its seccomp list adds only
+  `recvmsg`, `getsockopt` at `SOL_PACKET`, and `rt_sigtimedwait`. `rcvbuf` is capped by
+  `net.core.rmem_max` (8 MiB needs that sysctl raised, which packaging can do; the capture logs
+  the size it got). Its unit allows only `AF_PACKET` and omits `ProcSubset=pid` (exposure 1.4).
+- Why: Each is the simplest form that keeps spec 07's promises (nothing parsed in userspace, the
+  owner's administration traffic never recorded, nothing unfiltered ever queued) and can be
+  proved: the filter is tested against a reference statement of the rules on random packets and
+  against the kernel in a namespace.

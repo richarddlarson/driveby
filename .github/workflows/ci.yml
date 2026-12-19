@@ -81,6 +81,10 @@ jobs:
         env:
           DRIVEBY_LISTEN_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/driveby-listen
         run: cargo test --locked -p driveby-listen --test listen --test banner
+      - name: Capture test against the static build (skipped without user namespaces)
+        env:
+          DRIVEBY_CAPTURE_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/driveby-capture
+        run: cargo test --locked -p driveby-capture --test capture -- --nocapture
       - name: Smoke test
         env:
           BIN: target/${{ matrix.target }}/release

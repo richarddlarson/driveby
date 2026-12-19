@@ -176,7 +176,8 @@ at most 32 replies, `greet_after` at most 30 s); `total_timeout` shorter than on
 limit; `max_connections` up to 1,000,000, `threads` up to 64, `record_queue` 100 to 10,000,000,
 `tracked_sources` 1,000 to 10,000,000; bursts at least their rates); a valid sensor id; an
 absolute data folder without `.` or `..`; `hard_limit` above `soft_limit`; `snaplen` 64–65,535 and
-valid interface names; a resolver that is `system` or an address; a warning for
+valid interface names; at most 64 `exclude_ports` and 64 `exclude_sources` (each is a few
+instructions of the capture's kernel filter, D-059); a resolver that is `system` or an address; a warning for
 `all-ports-and-capture` in `forwarded` context. Checked where they are used, later: the viewer's
 port not recorded (R-017); key files existing with mode `0600` or `0640` and the right owner, and
 the time zone known (R-010, R-016); the TLS key readable only by `driveby-sensor` (the listener, at

@@ -83,7 +83,8 @@ later, never threads that already exist. As built (D-058):
    a destination address (so even a bug can't answer UDP, D-010); `socketpair` only `AF_UNIX`;
    `prctl` only `PR_SET_NAME`; `tgkill` only this process. The listener's list adds `accept4`,
    `recvfrom`, `recvmsg`, `getsockname`, `epoll_*`, and `eventfd2` to the common file, memory,
-   thread, and signal calls. **Not** allowed, among everything else: `execve`, `execveat`,
+   thread, and signal calls; the capture's adds only `recvmsg`, `getsockopt` at level `SOL_PACKET`
+   (its kernel counters), and `rt_sigtimedwait` (D-059). **Not** allowed, among everything else: `execve`, `execveat`,
    `fork`/`vfork`/process `clone`, `socket`, `connect`, `bind`, `listen`, `sendmsg`,
    `setsockopt`, `ioctl`, `kill`, `ptrace`, `mount`, `bpf`, `io_uring_*`, `keyctl`,
    `memfd_create`, `userfaultfd`, `kexec_*`, `seccomp`, `unlink*`, `getdents64`. (R-009 adds

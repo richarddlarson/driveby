@@ -39,7 +39,9 @@ D-058), `MemoryMax=` (listener 256M, capture 128M by default), `TasksMax=`, `Lim
 (listener: `max_connections` + 256), and `Restart=on-failure` with a rate limit. `systemd-analyze
 security` must rate every sensor unit "OK" or better (exposure ≤ 2.0), checked by `cargo xtask units`
 in the gate and CI (spec 18 §7). The units live in `deploy/systemd/`: `driveby-listen.service`
-(R-007, exposure 1.5); the capture unit comes with R-008 and the reporter's with its commands.
+(R-007, exposure 1.5) and `driveby-capture.service` (R-008, exposure 1.4; `RestrictAddressFamilies=
+AF_PACKET` only, and no `ProcSubset=pid`, because the capture reads `ip_local_port_range` from
+`/proc/sys` at start); the reporter's come with its commands.
 
 Raspberry Pi: the same `.deb` (arm64) on 64-bit Raspberry Pi OS. `driveby init` lowers the default
 limits on machines with less than 2 GiB of memory (spec 19 §2).

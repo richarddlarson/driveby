@@ -37,6 +37,8 @@ pub const UMASK: u32 = 0o007;
 pub enum Program {
     /// `driveby-listen`.
     Listen,
+    /// `driveby-capture`.
+    Capture,
 }
 
 /// What [`harden`] needs to know.

@@ -284,6 +284,11 @@ name = "driveby-capture"
 version = "0.1.0"
 dependencies = [
  "driveby-config",
+ "driveby-harden",
+ "driveby-record",
+ "libc",
+ "proptest",
+ "rustix",
 ]
 
 [[package]]

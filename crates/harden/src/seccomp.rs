@@ -250,6 +250,9 @@ macro_rules! paste_sys {
     (getrandom) => {
         libc::SYS_getrandom
     };
+    (rt_sigtimedwait) => {
+        libc::SYS_rt_sigtimedwait
+    };
     (restart_syscall) => {
         libc::SYS_restart_syscall
     };
@@ -352,9 +355,17 @@ const LISTEN: &[Allowed] = allow![
     eventfd2,
 ];
 
+/// `driveby-capture`: packets from its packet sockets, their kernel counters, and a signal wait.
+const CAPTURE: &[Allowed] = allow![
+    recvmsg,
+    getsockopt = Rule::OneOf(1, &[libc::SOL_PACKET as u64]),
+    rt_sigtimedwait,
+];
+
 fn lists(program: Program) -> [&'static [Allowed]; 3] {
     match program {
         Program::Listen => [COMMON, COMMON_ARCH, LISTEN],
+        Program::Capture => [COMMON, COMMON_ARCH, CAPTURE],
     }
 }
 

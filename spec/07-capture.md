@@ -55,6 +55,33 @@ writes; no `socket`, `connect`, `bind`, or `execve` after start-up. Its only `un
 `crates/capture/src/sys.rs` (the socket options `rustix` doesn't wrap), each block with a
 `// SAFETY:` comment.
 
+**As built (R-008, D-059).**
+- *Interfaces:* `[capture] interfaces`, or the interface of the default route (`/proc/net/route`,
+  then `/proc/net/ipv6_route`). Ethernet and loopback interfaces are recorded with their Ethernet
+  header (pcapng link type 1); `tun` and WireGuard interfaces as raw IP (101); other link types
+  are refused at start.
+- *Opening a socket:* `AF_PACKET`, `SOCK_RAW`, protocol 0 (so nothing is queued yet); attach the
+  filter; ask for kernel timestamps (`SO_TIMESTAMP`) and the original length (`PACKET_AUXDATA`,
+  since a filter that truncates also trims what `MSG_TRUNC` reports); set `rcvbuf` (the kernel
+  caps it at `net.core.rmem_max`, which is logged); a 500 ms receive timeout; then bind to the
+  interface with `ETH_P_ALL`. No packet is ever queued without the filter.
+- *Filter details:* IPv4 headers of any length (`ldxb 4*([n]&0xf)`); fragments after the first are
+  dropped when TCP or UDP (their ports can't be checked against `exclude_ports`); IPv6 packets
+  whose next header is hop-by-hop, routing, fragment, or destination options are dropped for the
+  same reason; ARP only in LAN context; other link-layer protocols are dropped. Every conditional
+  jump is short (to the next check or an inline `ret`); sections are joined by `ja`, so long
+  exclusion lists can't overflow a jump. At most 64 `exclude_ports` and 64 `exclude_sources`
+  (spec 13 §3) keep the program far below the kernel's 4,096 instructions. ICMP errors are kept;
+  one arriving at the host quotes the start of the packet it is about.
+- *Threads:* one reader per interface (blocking `recvmsg`), and a writer; a bounded queue (8,192
+  packets) between them, full meaning `write_drops`. The rate limit counts packets per second of
+  their kernel timestamps; below `min_free_disk` packets are dropped and counted (`disk_drops`).
+- *Stop:* `SIGTERM`/`SIGINT` are blocked in every thread and taken by `sigtimedwait`, so there is
+  no signal handler; readers finish within the receive timeout, the writer writes the last
+  `stats` and the `sensor` stop event and closes both files. Exit codes as the listener's
+  (spec 06 §7; 3 is a socket that couldn't be opened). With `capture_level = "ports-only"` or
+  `[capture] enabled = false` it exits 0 at once.
+
 ## 3. All-ports mode (D-025)
 `driveby firewall apply` (run by the owner, or by the systemd unit's `ExecStartPre` in this level)
 writes one nftables table, `inet driveby`, with a `prerouting` NAT chain:

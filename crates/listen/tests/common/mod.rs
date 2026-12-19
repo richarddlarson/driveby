@@ -37,7 +37,11 @@ pub fn temp_dir(test: &str) -> PathBuf {
 }
 
 /// A port free on both loopback addresses, TCP and UDP (racy in theory, fine in practice).
+/// A port free for TCP and UDP on both loopback addresses, never handed out twice in this
+/// process: the kernel may offer a released port again, and tests run in parallel, so without
+/// that two listeners could be given the same port and one would fail to bind.
 pub fn free_port() -> u16 {
+    static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
     loop {
         let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = tcp.local_addr().unwrap().port();
@@ -45,7 +49,11 @@ pub fn free_port() -> u16 {
             && UdpSocket::bind(("127.0.0.1", port)).is_ok()
             && UdpSocket::bind(("::1", port)).is_ok()
         {
-            return port;
+            let mut given = GIVEN.lock().unwrap();
+            if !given.contains(&port) {
+                given.push(port);
+                return port;
+            }
         }
     }
 }
@@ -99,7 +107,7 @@ protocol = "udp"
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let listener = Listener {
+        let mut listener = Listener {
             child,
             dir,
             tcp,
@@ -109,9 +117,18 @@ protocol = "udp"
         listener
     }
 
-    pub fn wait_ready(&self) {
+    pub fn wait_ready(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while TcpStream::connect(("127.0.0.1", self.tcp)).is_err() {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                let mut log = String::new();
+                let _ = self
+                    .child
+                    .stderr
+                    .take()
+                    .map(|mut e| e.read_to_string(&mut log));
+                panic!("the listener ended at start ({status}):\n{log}");
+            }
             assert!(Instant::now() < deadline, "the listener didn't start");
             std::thread::sleep(Duration::from_millis(20));
         }

@@ -120,8 +120,10 @@ moves there (newest first) and is replaced by the new one.
   R-008, the reporter's units with its commands.
 
 ### R-008 — `driveby-capture`
-- **Status:** Planned. Spec 07 §2. `AF_PACKET`, the BPF filter builder and its tests, the pcapng
-  writer, kernel drop statistics.
+- **Status:** Done (2026-12-18; D-059). Spec 07 §2. `AF_PACKET` sockets filtered before binding,
+  the BPF filter builder (rule tests, a property test against a reference, and the kernel in a
+  namespace), the pcapng writer, kernel drop statistics, `capture-stats`, the seccomp list, and
+  `deploy/systemd/driveby-capture.service` (exposure 1.4).
 
 ### R-009 — All-ports mode and `driveby firewall`
 - **Status:** Planned. Spec 07 §3. The nftables table, `SO_ORIGINAL_DST`, the lock-out guard.

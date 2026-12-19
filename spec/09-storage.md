@@ -78,8 +78,12 @@ A `conn` event (one per TCP connection, written when it ends) adds:
   the listener counts it (`dropped_write`), so the configuration's caps keep every event well
   under it (spec 13 §3).
 
-Capture segments are **pcapng** (link type Ethernet or Linux cooked capture v2, `snaplen` recorded in
-the interface description block), and `capture-stats` segments are JSON Lines with `t = "stats"`.
+Capture segments are **pcapng**: a section header (naming the program and version), one interface
+description block per interface (its name, link type Ethernet (1) for Ethernet and loopback or raw
+IP (101) for `tun` and WireGuard, `snaplen`, microsecond timestamps), then one enhanced packet block
+per packet with its kernel timestamp, captured length, and length on the wire (D-059). Every file
+starts with the header blocks, so each segment reads on its own. `capture-stats` segments are JSON
+Lines holding the capture's `sensor` start and stop events and its `stats` events (`t = "stats"`).
 
 **Versioning.** Within a major version, fields are only ever added. Readers reject unknown fields,
 so a reader must be at least as new as the writer; that always holds, because the sensors and the

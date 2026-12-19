@@ -70,6 +70,9 @@ const KIB: u64 = 1 << 10;
 const MIB: u64 = 1 << 20;
 const GIB: u64 = 1 << 30;
 
+/// The most `exclude_ports` and `exclude_sources` entries (D-059).
+pub const MAX_EXCLUSIONS: usize = 64;
+
 /// Every problem with `config`, errors and warnings, in the order of the file's sections.
 pub fn validate(config: &Config) -> Vec<Problem> {
     let mut p = Problems(Vec::new());
@@ -93,6 +96,18 @@ fn sensor(config: &Config, p: &mut Problems) {
     }
     if sensor.exclude_ports.contains(&0) {
         p.error("sensor.exclude_ports", "port 0 is not a port");
+    }
+    // Each entry is a few instructions of the capture's kernel filter, which has a size limit.
+    for (key, len) in [
+        ("sensor.exclude_ports", sensor.exclude_ports.len()),
+        ("sensor.exclude_sources", sensor.exclude_sources.len()),
+    ] {
+        if len > MAX_EXCLUSIONS {
+            p.error(
+                key,
+                format!("at most {MAX_EXCLUSIONS} entries ({len} given)"),
+            );
+        }
     }
     if config.sensor.capture_level == CaptureLevel::AllPortsAndCapture
         && config.network.context == Context::Forwarded
@@ -487,6 +502,23 @@ mod tests {
                 "capture.interfaces[1]",
             ],
             "{found:?}"
+        );
+    }
+
+    #[test]
+    fn exclusion_lists_are_bounded() {
+        let ports: Vec<String> = (1..=65).map(|p| p.to_string()).collect();
+        let found = problems(&format!("[sensor]\nexclude_ports = [{}]", ports.join(", ")));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("sensor.exclude_ports") && found[0].contains("at most 64"));
+        let ranges: Vec<String> = (0..64).map(|i| format!("\"10.{i}.0.0/16\"")).collect();
+        let none: Vec<String> = Vec::new();
+        assert_eq!(
+            problems(&format!(
+                "[sensor]\nexclude_sources = [{}]",
+                ranges.join(", ")
+            )),
+            none
         );
     }
 

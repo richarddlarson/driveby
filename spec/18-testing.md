@@ -47,6 +47,14 @@ far: `record_reader`, `config`, `segment_name` (R-004).
   BPF interpreter, on any architecture. CI also runs the listener's tests against the static
   release build (`DRIVEBY_LISTEN_BIN`), so the allowlist is checked with musl on both
   architectures.
+- **Capture (as built, D-059):** the kernel filter is checked three ways: hand-built packets for
+  every rule; a property test comparing the program, run in a BPF interpreter, with a plain-Rust
+  statement of the rules over random packets (and every truncation of them); and the real kernel,
+  in an end-to-end test that runs `driveby-capture` in a private network namespace (an
+  unprivileged user namespace with ambient capabilities, as systemd grants them) on loopback,
+  sends traffic each rule should keep or drop, and reads the pcapng back (and with `tcpdump`,
+  where installed). Systems without unprivileged user namespaces skip it, saying so; CI also runs
+  it against the static build.
 - **The reporter end to end:** `driveby run` over a corpus-built data folder with fixture feeds;
   golden summaries and report data compared as `insta` snapshots.
 - **Egress:** the full run with a recording fake network layer; the test fails if any request goes to
