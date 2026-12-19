@@ -64,7 +64,6 @@ pub struct Settings {
     /// Bytes read before a connection is closed.
     pub rx_max: u64,
     /// Bytes of a TLS handshake kept.
-    #[expect(dead_code, reason = "TLS termination uses it (R-006)")]
     pub tls_hello_cap: usize,
     /// Time without data before a connection is closed.
     pub idle_timeout: Duration,
@@ -82,6 +81,10 @@ pub struct Settings {
     pub config_sha256: String,
     /// The capture level's name.
     pub capture_level: &'static str,
+    /// The TLS certificate chain.
+    pub tls_certificate: PathBuf,
+    /// The TLS key.
+    pub tls_key: PathBuf,
 }
 
 fn to_usize(n: u64) -> usize {
@@ -178,7 +181,18 @@ impl Settings {
             udp_keep: to_usize(l.udp_keep.0),
             config_sha256: loaded.sha256.clone(),
             capture_level: config.sensor.capture_level.name(),
+            tls_certificate: l.tls_certificate.clone(),
+            tls_key: l.tls_key.clone(),
         }
+    }
+
+    /// Whether any port terminates TLS, so the certificate is needed.
+    pub fn needs_tls(&self) -> bool {
+        self.tcp.iter().any(|p| {
+            p.preset
+                .as_ref()
+                .is_some_and(|preset| preset.tls == driveby_config::presets::TlsMode::Auto)
+        })
     }
 
     /// The ports as a `sensor` event lists them.

@@ -134,7 +134,7 @@ the exact list is enforced by review and `cargo deny`.
 | `toml` | configuration file | MIT / Apache-2.0 |
 | `base64` | raw bytes in records | MIT / Apache-2.0 |
 | `tokio` (`net`, `time`, `rt-multi-thread`, `sync`, `macros`, `signal`) | async sockets (listener only) | MIT |
-| `rustls` (with `ring`) | TLS termination (listener only) | Apache-2.0 / MIT / ISC |
+| `rustls` (features `ring`, `std`, `tls12`; no `aws-lc-rs`, no logging) | TLS termination (listener only; driven by hand, no adapter crate) | Apache-2.0 / MIT / ISC |
 | `rustix` | system calls (capabilities, `prctl`, sockets, `AF_PACKET`) | Apache-2.0 WITH LLVM-exception / MIT |
 | `landlock` | filesystem sandbox | MIT / Apache-2.0 |
 | `seccompiler` | seccomp filter | Apache-2.0 |
@@ -154,7 +154,7 @@ the exact list is enforced by review and `cargo deny`.
 | `ureq` (rustls) | downloading feeds, keyed APIs (through `egress`) | MIT / Apache-2.0 |
 | `sha2` | file hashes, JA4 and HASSH parts | MIT / Apache-2.0 |
 | `pcap-parser`, `etherparse` | pcapng blocks and packet headers | MIT / Apache-2.0 |
-| `rcgen` | the self-signed certificate written by `driveby init` | MIT / Apache-2.0 |
+| `rcgen` (`ring`, `pem`) | the self-signed certificate written by `driveby init` (also the listener's tests) | MIT / Apache-2.0 |
 
 Connection ids come from the kernel's `getrandom` through `rustix`, so the sensors don't use
 `rand` (D-056). `driveby` uses `clap` with its `derive` and `string` features; the sensors parse their four

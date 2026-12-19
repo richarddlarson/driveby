@@ -3,212 +3,17 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use std::io::{BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
-use driveby_record::event::{Close, Conn, Dgram, Limits, ListenStats, SensorKind};
-use driveby_record::{Event, SegmentReader};
+use driveby_record::Event;
+use driveby_record::event::{Close, Limits, SensorKind};
 
-const BIN: &str = env!("CARGO_BIN_EXE_driveby-listen");
+mod common;
 
-fn temp_dir(test: &str) -> PathBuf {
-    static N: AtomicU32 = AtomicU32::new(0);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "listen-{test}-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// A port free on both loopback addresses, TCP and UDP (racy in theory, fine in practice).
-fn free_port() -> u16 {
-    loop {
-        let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = tcp.local_addr().unwrap().port();
-        if TcpListener::bind(("::1", port)).is_ok()
-            && UdpSocket::bind(("127.0.0.1", port)).is_ok()
-            && UdpSocket::bind(("::1", port)).is_ok()
-        {
-            return port;
-        }
-    }
-}
-
-struct Listener {
-    child: Child,
-    dir: PathBuf,
-    tcp: u16,
-    udp: u16,
-}
-
-impl Listener {
-    /// Starts the listener with one silent TCP port, one UDP port, and `extra` added to `[listen]`.
-    fn start(test: &str, extra: &str) -> Listener {
-        Self::start_with(test, extra, "silent")
-    }
-
-    fn start_with(test: &str, extra: &str, response: &str) -> Listener {
-        let dir = temp_dir(test);
-        let (tcp, udp) = (free_port(), free_port());
-        let config = format!(
-            r#"[sensor]
-id = "test"
-[storage]
-data_dir = "{}"
-min_free_disk = "16MiB"
-[listen]
-addresses = ["127.0.0.1", "::1"]
-default_response = "{response}"
-tls_certificate = "{}/cert.pem"
-tls_key = "{}/key.pem"
-{extra}
-[[listen.port]]
-port = {tcp}
-[[listen.port]]
-port = {udp}
-protocol = "udp"
-"#,
-            dir.join("data").display(),
-            dir.display(),
-            dir.display(),
-        );
-        std::fs::write(dir.join("driveby.toml"), config).unwrap();
-        prepare_tls(&dir);
-        let child = Command::new(BIN)
-            .arg("--config")
-            .arg(dir.join("driveby.toml"))
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let listener = Listener {
-            child,
-            dir,
-            tcp,
-            udp,
-        };
-        listener.wait_ready();
-        listener
-    }
-
-    fn wait_ready(&self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while TcpStream::connect(("127.0.0.1", self.tcp)).is_err() {
-            assert!(Instant::now() < deadline, "the listener didn't start");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        // That probe is a connection too; tests count from here.
-    }
-
-    fn v4(&self) -> SocketAddr {
-        SocketAddr::from(([127, 0, 0, 1], self.tcp))
-    }
-
-    /// Stops the listener with SIGTERM and returns its exit status, its log, and its records.
-    fn stop(mut self) -> (ExitStatus, String, Vec<Event>) {
-        let pid = rustix::process::Pid::from_raw(i32::try_from(self.child.id()).unwrap()).unwrap();
-        rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
-        let status = self.child.wait().unwrap();
-        let mut log = String::new();
-        self.child
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut log)
-            .unwrap();
-        (status, log, read_records(&self.dir.join("data")))
-    }
-}
-
-impl Drop for Listener {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-    }
-}
-
-/// The TLS files the configuration names (used from R-006; harmless before).
-fn prepare_tls(dir: &Path) {
-    let _ = dir;
-}
-
-fn read_records(dir: &Path) -> Vec<Event> {
-    let mut files = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        for entry in std::fs::read_dir(d).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    let mut events = Vec::new();
-    for file in files {
-        assert!(
-            !file.to_string_lossy().ends_with(".part"),
-            "left open: {}",
-            file.display()
-        );
-        let mut reader = SegmentReader::new(BufReader::new(std::fs::File::open(&file).unwrap()));
-        events.extend(reader.by_ref().map(Result::unwrap));
-        assert_eq!(reader.counts().torn, 0);
-    }
-    events
-}
-
-fn conns(events: &[Event]) -> Vec<&Conn> {
-    events
-        .iter()
-        .filter_map(|e| match e {
-            Event::Conn(c) => Some(c),
-            _ => None,
-        })
-        .collect()
-}
-
-fn dgrams(events: &[Event]) -> Vec<&Dgram> {
-    events
-        .iter()
-        .filter_map(|e| match e {
-            Event::Dgram(d) => Some(d),
-            _ => None,
-        })
-        .collect()
-}
-
-fn total_stats(events: &[Event]) -> ListenStats {
-    let mut total = ListenStats::default();
-    for e in events {
-        if let Event::Stats(s) = e {
-            let l = s.listen.unwrap();
-            total.accepted += l.accepted;
-            total.refused_per_source += l.refused_per_source;
-            total.refused_accept_rate += l.refused_accept_rate;
-            total.refused_max_connections += l.refused_max_connections;
-            total.dropped_udp_rate += l.dropped_udp_rate;
-            total.dropped_queue += l.dropped_queue;
-            total.dgrams += l.dgrams;
-        }
-    }
-    total
-}
-
-/// The connection whose received bytes start with `prefix`.
-fn conn_with<'a>(events: &'a [Event], prefix: &[u8]) -> &'a Conn {
-    conns(events)
-        .into_iter()
-        .find(|c| c.rx.0.starts_with(prefix))
-        .unwrap_or_else(|| panic!("no connection sent {:?}", String::from_utf8_lossy(prefix)))
-}
+use common::*;
 
 /// Payloads aimed at whoever reads the records (spec 18 §5).
 fn hostile_payloads() -> Vec<Vec<u8>> {
@@ -477,7 +282,7 @@ fn configuration_and_bind_errors_have_their_exit_codes() {
     std::fs::write(
         &path,
         format!(
-            "[storage]\ndata_dir = \"{}\"\n[listen]\naddresses = [\"127.0.0.1\"]\n[[listen.port]]\nport = {port}\n",
+            "[storage]\ndata_dir = \"{}\"\n[listen]\naddresses = [\"127.0.0.1\"]\ndefault_response = \"silent\"\n[[listen.port]]\nport = {port}\n",
             dir.join("data").display()
         ),
     )
@@ -496,16 +301,6 @@ fn configuration_and_bind_errors_have_their_exit_codes() {
         .output()
         .unwrap();
     assert!(out.status.success());
-}
-
-/// Resident memory of a process, from /proc.
-fn rss_kib(pid: u32) -> u64 {
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-    status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmRSS:"))
-        .and_then(|v| v.trim().trim_end_matches(" kB").parse().ok())
-        .unwrap()
 }
 
 #[test]

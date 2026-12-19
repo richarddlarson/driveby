@@ -37,8 +37,10 @@ the TLS ClientHello when a client sends one, since that is just received bytes.
 **`banner` (default, D-010).** Sends only fixed bytes from the port's preset (§4); nothing sent ever
 depends on the *content* of what was received, only on its *timing and framing*:
 1. **Greeting.** If the preset has a greeting, it is sent when the client has said nothing for
-   `greet_after_ms` (0 for protocols where the server always speaks first, such as SSH, FTP, SMTP,
+   `greet_after` (0 for protocols where the server always speaks first, such as SSH, FTP, SMTP,
    Telnet, VNC, MySQL; a few seconds for "generic" ports, to learn what the client sends unprompted).
+   A client that speaks first gets no greeting. The listener looks at the first byte without
+   reading it (`peek`), so the same bytes are then recorded either as TLS or as plain data.
 2. **TLS.** If the first byte received is `0x16` (a TLS handshake record) and the preset's `tls` is
    `auto` (the default), the listener copies the raw bytes it receives during the handshake (up to
    `tls_hello_cap`) into the record, and completes the handshake with `rustls` using the instance's
@@ -46,13 +48,20 @@ depends on the *content* of what was received, only on its *timing and framing*:
    accepts TLS 1.2 and 1.3, and records what `rustls` reports: the protocol version, the cipher
    suite, the ALPN chosen, and the SNI name sent. Everything after the handshake is recorded
    decrypted and handled by the preset as if it were plaintext. A failed handshake is recorded with
-   its error class (`no_shared_cipher`, `bad_hello`, `peer_closed`, …).
+   its error class (`no_shared_cipher`, `bad_hello`, `peer_closed`, …) and `close = "tls"`; the
+   alert `rustls` prepares is sent if the client still listens. A client offering only ALPN
+   protocols other than `http/1.1` is refused as `no_shared_cipher`. Each TLS session counts 32 KiB
+   against `buffered_bytes_total` for as long as it lasts, so thousands of half-open handshakes
+   can't grow memory past it (D-057). The certificate and key are read at start, before the
+   sandbox; a key readable by group or others, or a missing certificate when some banner port
+   terminates TLS, is a configuration error (exit code 2).
 3. **Replies.** The preset may have a list of fixed replies. Reply *n* is sent when the client
    completes its *n*-th message, where a message ends at the preset's framing: a line (`\n`), an
    HTTP head (`\r\n\r\n`), or any chunk of data (binary protocols). After the last reply, the last
    one repeats for each further message up to `max_replies` (default 5), then nothing more is sent.
 4. The connection stays open, reading and recording, until the client closes, a limit is reached
-   (§5), or the preset says `close_after_reply = true`.
+   (§5), or the preset says `close_after_reply = true` (`close = "replied"`; the built-in `http`,
+   `https`, and `mysql` presets do, as their replies say they will).
 
 This "script of fixed bytes driven by framing" gets most of the value of emulation (a Telnet client
 sends its username after `login:` and its password after `Password:`) without the listener ever

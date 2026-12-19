@@ -121,7 +121,7 @@ pub fn bind(settings: &Settings) -> Result<Bound, BindError> {
 }
 
 /// Runs the listener until a signal stops it. Returns the exit code.
-pub fn run(settings: Settings, bound: Bound) -> ExitCode {
+pub fn run(settings: Settings, bound: Bound, tls: Option<Arc<rustls::ServerConfig>>) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(settings.threads)
         .thread_name("listen")
@@ -179,6 +179,7 @@ pub fn run(settings: Settings, bound: Bound) -> ExitCode {
         sink,
         phase,
         disk_low,
+        tls,
     });
     let result = runtime.block_on(serve(bound, Arc::clone(&shared), phase_tx, ports));
     // Ending the runtime drops every task, and with them every sender of the writer's queue; the

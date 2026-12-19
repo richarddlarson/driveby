@@ -10,6 +10,7 @@ mod counters;
 mod limits;
 mod run;
 mod settings;
+mod tls;
 mod udp;
 mod writer;
 
@@ -101,6 +102,22 @@ fn start(path: &std::path::Path, check: bool) -> ExitCode {
         return ExitCode::FAILURE;
     }
 
+    // The TLS key and certificate are read now, before any sandbox (spec 17 §3 step 1).
+    let tls = if settings.needs_tls() {
+        match tls::server_config(&settings.tls_certificate, &settings.tls_key) {
+            Ok(config) => Some(config),
+            Err(e) => {
+                eprintln!(
+                    "{PROGRAM}: cannot load the TLS certificate for banner mode: {e}\n\
+                     (driveby init creates one; or set tls = \"off\" in the ports' presets)"
+                );
+                return ExitCode::from(EXIT_CONFIG);
+            }
+        }
+    } else {
+        None
+    };
+
     let bound = match run::bind(&settings) {
         Ok(bound) => bound,
         Err(e) => {
@@ -111,5 +128,5 @@ fn start(path: &std::path::Path, check: bool) -> ExitCode {
             return ExitCode::from(EXIT_BIND);
         }
     };
-    run::run(settings, bound)
+    run::run(settings, bound, tls)
 }

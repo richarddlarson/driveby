@@ -16,8 +16,11 @@ driveby-config.workspace = true
 driveby-harden.workspace = true
 driveby-record.workspace = true
 rustix = { workspace = true, features = ["net", "rand"] }
+rustls.workspace = true
 tokio = { workspace = true, features = ["macros"] }
 
 [dev-dependencies]
+rcgen.workspace = true
+rustls.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true

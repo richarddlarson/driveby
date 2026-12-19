@@ -105,8 +105,11 @@ moves there (newest first) and is replaced by the new one.
   R-006.
 
 ### R-006 — Banner mode and TLS termination
-- **Status:** Planned. Spec 06 §3–4. Presets, framing-driven replies, TLS auto-detection with raw
-  handshake capture, `rustls` termination, the self-signed certificate from `driveby init`.
+- **Status:** Done (2026-12-18; D-057). Spec 06 §3–4. Presets, framing-driven replies, greetings,
+  TLS auto-detection with raw handshake capture, `rustls` termination with TLS state counted
+  against memory. Tests: the scripts as unit tests; real plain and TLS 1.2/1.3 clients, broken and
+  oversized handshakes, an ALPN mismatch, `tls = "off"`, certificate errors, and a TLS flood
+  (spec 19 §4). Writing the certificate moved to `driveby init` (R-010); the tests make their own.
 
 ### R-007 — Hardening and systemd units
 - **Status:** Planned. Spec 17 §3, 16 §2. `driveby-harden` (capabilities, `no_new_privs`, rlimits,
@@ -123,7 +126,9 @@ moves there (newest first) and is replaced by the new one.
 ## Phase 2: The reporter
 
 ### R-010 — `driveby` command skeleton: init, config, status, dump
-- **Status:** Planned. Spec 13 §2.
+- **Status:** Planned. Spec 13 §2. `driveby init` writes the TLS certificate the listener's banner
+  mode needs (moved here from R-006): ECDSA P-256 with `rcgen`, key mode `0600` owned by
+  `driveby-sensor`.
 
 ### R-011 — Sealing, summaries, and rollups
 - **Status:** Planned. Spec 09 §5–6. Includes the HyperLogLog and top-K types with property tests.

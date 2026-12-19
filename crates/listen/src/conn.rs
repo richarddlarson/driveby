@@ -46,6 +46,8 @@ pub struct Shared {
     pub phase: watch::Receiver<Phase>,
     /// Set by the writer while free disk space is below `min_free_disk`.
     pub disk_low: Arc<AtomicBool>,
+    /// The TLS configuration, if any banner port terminates TLS.
+    pub tls: Option<Arc<rustls::ServerConfig>>,
 }
 
 impl Shared {
@@ -140,6 +142,8 @@ pub(crate) struct Session<'a> {
     pub rx_truncated: bool,
     pub chunks: Vec<[u64; 2]>,
     pub permit: Option<OwnedSemaphorePermit>,
+    /// Memory held for the connection's own state (a TLS session), released when it ends.
+    pub scratch: Option<OwnedSemaphorePermit>,
     pub tx_len: u64,
     pub replies: u32,
     pub greeted: bool,
@@ -160,6 +164,7 @@ impl<'a> Session<'a> {
             rx_truncated: false,
             chunks: Vec::new(),
             permit: None,
+            scratch: None,
             tx_len: 0,
             replies: 0,
             greeted: false,
@@ -182,6 +187,17 @@ impl<'a> Session<'a> {
             Some(held) => held.merge(permit),
             None => self.permit = Some(permit),
         }
+        Ok(())
+    }
+
+    /// Takes `n` bytes of payload memory for the connection's own state, held until it ends.
+    pub async fn reserve_scratch(&mut self, n: u32) -> Result<(), Ended> {
+        let memory = Arc::clone(&self.shared.memory);
+        let permit = tokio::time::timeout(Duration::from_secs(1), memory.acquire_many_owned(n))
+            .await
+            .map_err(|_| Close::Memory)?
+            .map_err(|_| Close::Memory)?;
+        self.scratch = Some(permit);
         Ok(())
     }
 
@@ -256,7 +272,6 @@ impl<'a> Session<'a> {
     }
 
     /// Writes all of `data`, within the connection's deadlines.
-    #[expect(dead_code, reason = "banner mode uses it (R-006)")]
     pub async fn write_all(&mut self, stream: &TcpStream, mut data: &[u8]) -> Result<(), Ended> {
         while !data.is_empty() {
             let (wake, reason) = self.next_deadline();

@@ -78,6 +78,7 @@ Template:
 - [D-054](#d-054--the-configuration-file-as-built) The configuration file as built
 - [D-055](#d-055--fuzzing-with-cargo-fuzz-in-a-standalone-crate) Fuzzing with cargo-fuzz in a standalone crate
 - [D-056](#d-056--the-listener-as-built-sockets-tasks-the-writer-thread-and-memory) The listener as built: sockets, tasks, the writer thread, and memory
+- [D-057](#d-057--banner-mode-and-tls-termination-as-built) Banner mode and TLS termination as built
 <!-- index:end -->
 
 ---
@@ -788,3 +789,25 @@ Template:
   bound under a flood: measured 2026-12-18, 800 hanging connections each sending 70 KiB peaked at
   37 MiB resident in a debug build (spec 19 §4). `getrandom` is one system call per connection,
   cheap at the rates of P-1, and one crate fewer in the exposed process.
+
+## D-057 — Banner mode and TLS termination as built
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Banner mode (R-006) is a pure `Script` per connection (framing counts messages: HTTP
+  heads by `\r\n\r\n`, lines by `\n`, chunks by reads; reply *n* answers message *n*, the last
+  repeats, at most `max_replies`), unit-tested apart from the sockets. The first byte is looked at
+  with `peek`; the greeting goes out at once (`greet_after = 0`) or after that much silence, and
+  never after the client has spoken. TLS is driven by hand with `rustls::ServerConnection`
+  (`read_tls`/`process_new_packets`/`write_tls`), which lets the listener keep the handshake's raw
+  bytes without an adapter crate (`tokio-rustls`). It uses `ring`'s provider even though rustls
+  0.23.48 deprecated it for lacking post-quantum key exchange: D-023 chose `ring` to keep the static
+  musl builds free of C, and the handshake exists to see what clients send, not to protect
+  anything; this is revisited if a rustls release removes it. Each TLS session reserves 32 KiB of
+  `buffered_bytes_total` while it lasts. A failed handshake is `close = "tls"` with its class;
+  idle or total timeouts during it are `timeout`. The new close reason `replied` marks presets
+  that close after replying (`http`, `https`, `mysql`). The key must not be readable by group or
+  others. Writing the certificate is `driveby init`'s job (R-010); the tests generate their own
+  with `rcgen`, now also a dev-dependency of the listener.
+- Why: Spec 06 §3 left these open. A script with no I/O is easy to test exhaustively. Counting TLS
+  state is what keeps P-2 true under a handshake flood: measured 2026-12-18, 320 hanging TLS
+  clients peaked at 29 MiB resident (spec 19 §4).

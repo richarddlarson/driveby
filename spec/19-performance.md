@@ -39,4 +39,5 @@ Full measurements on the reference machines come with R-024. Until then:
 
 | Date | Commit | Machine | What | Result |
 |------|--------|---------|------|--------|
+| 2026-12-18 | R-006 | development machine (x86_64, 8 CPUs), debug build | `many_tls_sessions_stay_within_memory` (`crates/listen/tests/banner.rs`): 320 TLS 1.3 clients from 8 threads completing the handshake and hanging, against `buffered_bytes_total = "4MiB"` (128 sessions at 32 KiB) | peak resident memory 29 MiB; 275 handshakes completed over the run, 46 refused for memory and recorded as `close = "memory"` |
 | 2026-12-18 | R-005 | development machine (x86_64, 8 CPUs), debug build | `a_flood_stays_within_memory…` (`crates/listen/tests/listen.rs`): 800 connections from 8 threads, each sending 70 KiB and hanging, against `max_connections = 512` and `buffered_bytes_total = "8MiB"` | peak resident memory 36–38 MiB (three runs); 513 recorded, 288 refused and counted, none dropped |
