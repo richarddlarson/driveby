@@ -1186,7 +1186,7 @@ Template:
 
 ## D-071 — Feeds and offline enrichment as built (R-013)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **The owner's answers (2026-12-19).** Every free feed is on by default; the User-Agent is
      configurable (`[feeds] user_agent`) with a generic default (empty: the HTTP library's own,
@@ -1212,7 +1212,7 @@ Template:
      the default User-Agent (HTTP 418) and accepted one naming the project; `oui` is off by
      default, and nothing reads MAC addresses yet (LAN context comes later). `p0f` comes from the
      `p0f/p0f` GitHub repository (`master`), whose standing as p0f's official home isn't
-     confirmed.
+     confirmed; the owner kept it as the source (2026-12-19).
   4. **Egress** (`crates/driveby/src/egress.rs`, D-028). `fetch` takes a `SourceUrl`, which only
      the catalog builds (from its own entries and `[[feeds.custom]]`); a `clippy.toml`
      `disallowed-methods` list keeps every `ureq` request and client constructor out of the rest
