@@ -36,6 +36,8 @@ driveby-record = { path = "crates/record" }
 driveby-harden = { path = "crates/harden" }
 # Third-party crates (spec 05 §6, D-045), each with the fewest features that work.
 base64 = { version = "0.23", default-features = false, features = ["std"] }
+# The system's time zone database, with a bundled copy for systems without one (scratch containers).
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-always"] }
 landlock = "0.4"
 libc = "0.2"
 proptest = { version = "1", default-features = false, features = ["std"] }

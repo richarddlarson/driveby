@@ -82,6 +82,7 @@ Template:
 - [D-058](#d-058--sensor-hardening-and-the-listener-unit-as-built) Sensor hardening and the listener unit as built
 - [D-059](#d-059--packet-capture-as-built) Packet capture as built
 - [D-060](#d-060--all-ports-mode-as-built-the-table-its-guards-and-its-unit) All-ports mode as built: the table, its guards, and its unit
+- [D-061](#d-061--the-driveby-commands-first-commands-as-built-init-config-status-dump) The `driveby` command's first commands as built: init, config, status, dump
 <!-- index:end -->
 
 ---
@@ -898,3 +899,69 @@ Template:
   VPNs, and control panels, which the redirect would otherwise make unreachable. nftables rules
   don't survive a reboot, and a separate unit keeps the listener's unit unprivileged. Running `nft`
   as `driveby` with one capability, instead of root, is enough (proved in a user namespace).
+
+## D-061 — The `driveby` command's first commands as built: init, config, status, dump
+- Date: 2026-12-18
+- Status: Proposed (the questions `init` asks, its refusal without the accounts, and the
+  certificate's generic name were the owner's choices, 2026-12-18)
+- Decision: R-010 builds spec 13 §2's `init`, `config check|show`, `status`, and `dump` with these
+  choices.
+  **`init`**, as the owner chose, asks three questions on standard input: the capture level, the
+  network context, and the report time zone. The default time zone is the system's IANA name, or
+  UTC. An empty answer or the end of input takes the default; `--yes` takes every default. As the
+  owner chose, when `driveby-sensor` or `driveby` is missing, it refuses and prints the `useradd`
+  commands the package would run: it never creates accounts, since spec 17 §2 limits the external
+  programs DriveBy runs. It needs root to set owners. It writes the configuration from the shipped
+  template, changing only the answered lines and their notes, plus the smaller limits of spec 19 §2
+  under 2 GiB of memory. It validates the result before writing it, at mode 0644. It makes the
+  folders of spec 09 §1 with spec 05 §2's owners and modes:
+  - the data folder: `driveby:driveby` 0711;
+  - `raw/` and `raw/<sensor id>`: `driveby-sensor:driveby` 2770;
+  - `summary`, `rollup`, `state`, `feeds`, `cache`, and the reports folder: `driveby:driveby` 0750.
+
+  An existing folder whose owner or mode differs is reported, never changed. Files are created with
+  `O_EXCL` and `O_NOFOLLOW`, so nothing is overwritten or followed through a link. An existing
+  configuration is used as it is.
+  When the listener terminates TLS and neither file exists, `init` writes a certificate. As the
+  owner chose, its only name is `localhost` (CN and SAN). It is ECDSA P-256 and self-signed, with a
+  start 1 to 30 days back, a life of 397 days like a public certificate, and a positive 16-byte
+  random serial. The key is mode 0600 and owned by `driveby-sensor`; the certificate is 0644 and
+  owned by root. If only one of the two exists, `init` reports it and replaces neither. Matching
+  `driveby-run.timer` to the segment length waits for that timer (R-016).
+  **`config check`** loads the file (spec 13 §3), then checks this machine:
+  - warnings: missing accounts, a missing `raw/`;
+  - errors: a missing certificate or key, a key others can read or that isn't owned by
+    `driveby-sensor`, a capture interface that doesn't exist, an unknown report time zone.
+
+  Errors exit with 2. **`config show`** prints the effective configuration, defaults included, as
+  TOML; a test checks that it parses back to the same settings. Keyed sources are file paths, so
+  nothing needs masking.
+  **`status`** reports, per sensor and source:
+  - the newest file of the last seven days;
+  - its state: `recording` (an open file written in the last 90 s), `stalled`, or `stopped`;
+  - the last minute's counters, from the last `stats` event in the final 4 MiB of the file.
+
+  It also shows disk use per data folder and free space. Its warnings are: stalled sources; this
+  machine's sensor without data; free space below `min_free_disk`; usage above `soft_limit`; and,
+  for spec 16 §3, the last 20 or more connections all from one address. A percentage soft limit
+  measures how full the disk is; a size measures DriveBy's own data (spec 09 §7). `--json` gives the
+  same fields. The last run and feed ages join with R-016 and R-013.
+  **`dump`** shows the last 15 minutes unless given a period. It reads the JSON Lines files (open
+  ones included) of the segments that overlap the period, keeps the events whose own time falls
+  inside it, and so doesn't round. Text output gives one header line per event in the report time
+  zone, then up to 512 payload bytes, escaped byte by byte (`\xNN`, `\r`, `\n`, `\t`, `\\`), with
+  a line break after each `\n`. Strings a sender chose (the SNI, a limit's source key) go through
+  the same sanitizer as everything else. `--json` prints every field, the sensor's id first, with
+  everything outside printable ASCII as `\uXXXX`. Packet captures and sealed files are counted and
+  named in the closing line: `--decode` arrives with the parsers (R-012), and until then it exits
+  with 1; sealed files arrive with R-011; `--filter` waits for the parsers. A closed pipe ends it
+  quietly.
+  The configuration types gain `Serialize`; `jiff` uses the system's zone database with its bundled
+  copy as the fallback (for containers built `FROM scratch`).
+- Why: Three questions cover what differs between installations and can't be guessed; everything
+  else is in the commented file. Creating accounts means running `useradd`, a program outside spec
+  17 §2's list, and a package does it better. A certificate naming the host, or carrying a
+  library's default dates or serial, would let scanners recognize the sensor; `localhost` with
+  ordinary dates says nothing. `dump` filters by event time because, unlike a report, it has no
+  summaries to align with. A size limit that counted other programs' files would make `prune`
+  delete DriveBy's data for space it can't free.

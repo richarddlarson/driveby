@@ -175,7 +175,9 @@ database), and regenerates the affected reports. Where raw data was pruned, the 
 ## 7. Retention and the disk budget (D-015)
 - `[retention] raw = "forever"` (default) or a duration such as `"400d"`.
 - `[retention] soft_limit` (default `80%` of the data folder's filesystem, or a size such as
-  `"200GiB"`): above it, `driveby status`, the reports' health panel, and the log warn.
+  `"200GiB"`): above it, `driveby status`, the reports' health panel, and the log warn. A
+  percentage measures how full the filesystem is; a size measures DriveBy's own data folder, since
+  other programs' files are not DriveBy's to prune (D-061).
 - `[retention] hard_limit` (default `90%`): above it, `driveby prune` deletes the oldest sealed raw
   hours until usage is below the soft limit. Summaries and rollups are never pruned automatically
   (they are small: about 1 % of raw).

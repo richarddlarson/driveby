@@ -6,13 +6,13 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 
 use driveby_record::SegmentLength;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::presets::PresetConfig;
 use crate::units::{DiskAmount, Duration, IpRange, Keep, Size};
 
 /// The whole file. Every section may be left out, which means its defaults.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
     /// `[sensor]`.
@@ -38,7 +38,7 @@ pub struct Config {
 }
 
 /// Which programs record on this instance (D-009, spec 07 §1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CaptureLevel {
     /// The configured ports, plus `driveby-capture` (unless `[capture] enabled = false`).
@@ -62,7 +62,7 @@ impl CaptureLevel {
 }
 
 /// `[sensor]`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct SensorConfig {
     /// The sensor's id (default: from the host name, spec 09 §1).
@@ -87,7 +87,7 @@ impl Default for SensorConfig {
 }
 
 /// Where the sensor sits (D-011, spec 07 §5).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Context {
     /// A public address.
@@ -100,7 +100,7 @@ pub enum Context {
 }
 
 /// `[[network.host]]`: a known LAN host.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Host {
     /// Its name in reports.
@@ -112,7 +112,7 @@ pub struct Host {
 }
 
 /// `[network]`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct NetworkConfig {
     /// The network context.
@@ -124,13 +124,13 @@ pub struct NetworkConfig {
 }
 
 /// `[storage]`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct StorageConfig {
     /// The data folder (spec 09 §1).
     pub data_dir: PathBuf,
     /// The segment length (D-015).
-    #[serde(deserialize_with = "segment_length")]
+    #[serde(deserialize_with = "segment_length", serialize_with = "segment_label")]
     pub segment: SegmentLength,
     /// Below this much free space, the sensors record without payload bytes (spec 06 §5).
     pub min_free_disk: DiskAmount,
@@ -155,8 +155,16 @@ fn segment_length<'de, D: Deserializer<'de>>(d: D) -> Result<SegmentLength, D::E
     })
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's serialize_with passes the field by reference"
+)]
+fn segment_label<S: Serializer>(length: &SegmentLength, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(length.label())
+}
+
 /// `[retention]` (spec 09 §7).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RetentionConfig {
     /// How long raw data is kept.
@@ -181,7 +189,7 @@ impl Default for RetentionConfig {
 }
 
 /// A port's response mode as configured.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Response {
     /// Fixed bytes from the preset; TLS terminated (D-010).
@@ -193,7 +201,9 @@ pub enum Response {
 }
 
 /// A transport protocol.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     /// TCP.
@@ -204,7 +214,7 @@ pub enum Protocol {
 }
 
 /// `[[listen.port]]`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortConfig {
     /// The port number.
@@ -222,7 +232,7 @@ pub struct PortConfig {
 }
 
 /// `[listen.catch_all]` (spec 07 §3).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct CatchAllConfig {
     /// The port nftables redirects every other TCP port to.
@@ -241,7 +251,7 @@ impl Default for CatchAllConfig {
 }
 
 /// `[listen]` (spec 06, the limits of §5).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ListenConfig {
     /// The local addresses each port binds on.
@@ -329,7 +339,7 @@ impl Default for ListenConfig {
 }
 
 /// `[capture]` (spec 07 §2).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct CaptureConfig {
     /// Whether `driveby-capture` runs (in the levels that have it).
@@ -357,7 +367,7 @@ impl Default for CaptureConfig {
 }
 
 /// `[reports]` (spec 12; checked fully by the reporter, R-016).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ReportsConfig {
     /// Where reports are written.
@@ -387,7 +397,7 @@ impl Default for ReportsConfig {
 }
 
 /// `[feeds]` (spec 10 §2).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct FeedsConfig {
     /// Feeds turned off.
@@ -395,7 +405,7 @@ pub struct FeedsConfig {
 }
 
 /// A keyed source's key file.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyFile {
     /// The account id, for sources that need one (MaxMind).
@@ -405,7 +415,7 @@ pub struct KeyFile {
 }
 
 /// `[lookups.keys]` (spec 10 §3).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Keys {
     /// MaxMind (the GeoLite2 databases).
@@ -421,7 +431,7 @@ pub struct Keys {
 }
 
 /// `[lookups]` (spec 10 §4).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LookupsConfig {
     /// RDAP lookups through the registries.
@@ -452,7 +462,7 @@ impl Default for LookupsConfig {
 }
 
 /// Where reports are published (spec 12 §7).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PublishTarget {
     /// Nowhere.
@@ -467,7 +477,7 @@ pub enum PublishTarget {
 }
 
 /// `[publish]` (spec 12 §7; the targets' own settings arrive with R-017).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct PublishConfig {
     /// The target.

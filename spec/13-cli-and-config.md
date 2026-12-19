@@ -19,7 +19,7 @@ configuration for that program and exits. `--version` and `--help` as usual. Exi
 driveby init                      Create the configuration, folders, and TLS certificate (asks a few questions;
                                   --yes takes the defaults). Never overwrites an existing file.
 driveby config check              Validate the configuration for every program; explain each problem.
-driveby config show               Print the effective configuration (secrets masked).
+driveby config show               Print the effective configuration, defaults included.
 
 driveby run                       What the timer runs: seal → summarize → roll up → report → publish → prune.
 driveby schedule                  A foreground loop that runs `driveby run` after each segment and the feed
@@ -52,7 +52,19 @@ driveby completions <shell>       Shell completions.   driveby --version, --help
 
 Times are RFC 3339 (`2026-12-18T14:00Z`) or a date in the report time zone (`2026-12-18`); durations
 are `15m`, `6h`, `3d`, `2w`, `1mo`, `1y`. Every report period is rounded out to segment boundaries,
-and the command says so if it rounded.
+and the command says so if it rounded; `dump` instead keeps the events whose own time is inside the
+period.
+
+**As built (R-010, D-061).** `init` asks the capture level, the network context, and the report
+time zone; refuses, printing the `useradd` commands, when an account is missing; and writes the
+configuration, the folders, and a `localhost` certificate, never replacing a file or changing an
+existing folder. `config check` adds this machine's checks to loading: the accounts, the TLS files
+and the key's mode and owner, the capture's interfaces, and the time zone. `status` shows, per
+sensor and source, whether it is recording, the last minute's counters, disk use, and warnings.
+`dump` shows the last 15 minutes by default: one line per event in the report time zone, then the
+first 512 payload bytes, escaped; `--json` shows everything, ASCII only. Packet captures
+(`--decode`, R-012) and sealed files (R-011) are counted and named, not shown yet; `--filter` comes
+with the parsers.
 
 **Output.** Everything printed to a terminal passes through one sanitizer that escapes control
 characters, bidirectional overrides, and invalid UTF-8 (D-039). `--json` outputs are JSON with the

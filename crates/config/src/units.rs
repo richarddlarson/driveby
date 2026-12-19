@@ -5,12 +5,12 @@ use std::fmt;
 use std::net::IpAddr;
 use std::str::FromStr;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A number of bytes, written as text: `"512"`, `"512B"`, `64KiB`, `8MiB`, `1GiB`, `2MB` (powers of 1000 for `KB`,
 /// `MB`, `GB`, `TB`; of 1024 for `KiB`, `MiB`, `GiB`, `TiB`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Size(pub u64);
 
 impl TryFrom<String> for Size {
@@ -61,8 +61,8 @@ impl fmt::Display for Size {
 }
 
 /// A duration in milliseconds: `500ms`, `15s`, `5m`, `6h`, `14d`, `2w`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Duration(pub u64);
 
 impl Duration {
@@ -122,8 +122,8 @@ impl fmt::Display for Duration {
 }
 
 /// Part of a filesystem: a percentage of its size (`80%`) or a size (`200GiB`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum DiskAmount {
     /// A percentage of the filesystem's size, 1–99.
     Percent(u8),
@@ -155,8 +155,8 @@ impl TryFrom<String> for DiskAmount {
 }
 
 /// How long raw data is kept: `forever` or a duration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Keep {
     /// Kept until the disk budget needs the space (D-015).
     Forever,
@@ -177,8 +177,8 @@ impl TryFrom<String> for Keep {
 
 /// An address range: an address and a prefix length (`192.0.2.0/24`, `2001:db8::/32`); a bare
 /// address is a range of one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct IpRange {
     /// The range's first address (host bits are zero).
     pub address: IpAddr,
@@ -253,6 +253,36 @@ impl fmt::Display for IpRange {
         write!(f, "{}/{}", self.address, self.prefix)
     }
 }
+
+impl fmt::Display for DiskAmount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DiskAmount::Percent(p) => write!(f, "{p}%"),
+            DiskAmount::Bytes(size) => size.fmt(f),
+        }
+    }
+}
+
+impl fmt::Display for Keep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Keep::Forever => f.write_str("forever"),
+            Keep::For(duration) => duration.fmt(f),
+        }
+    }
+}
+
+/// Each unit serializes as the text it is written as (for `driveby config show`).
+macro_rules! into_text {
+    ($($t:ty),*) => {$(
+        impl From<$t> for String {
+            fn from(value: $t) -> String {
+                value.to_string()
+            }
+        }
+    )*};
+}
+into_text!(Size, Duration, DiskAmount, Keep, IpRange);
 
 fn split_number(text: &str) -> (&str, &str) {
     let at = text

@@ -4,7 +4,15 @@
 //! Every command is declared here as spec 13 §2 lists it; each names the roadmap item that builds
 //! it until it exists.
 
+mod accounts;
+mod configure;
+mod data;
+mod dump;
 mod firewall;
+mod init;
+mod period;
+mod show;
+mod status;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -90,7 +98,7 @@ enum Command {
 enum ConfigCommand {
     /// Validate the configuration for every program
     Check,
-    /// Print the effective configuration (secrets masked)
+    /// Print the effective configuration, defaults included
     Show,
 }
 
@@ -129,7 +137,7 @@ struct ReportArgs {
 struct DumpArgs {
     #[command(flatten)]
     period: PeriodArgs,
-    /// Decode each record's protocol
+    /// Decode each record's protocol (with the parsers, roadmap R-012)
     #[arg(long)]
     decode: bool,
     /// Print JSON instead of text
@@ -163,6 +171,18 @@ enum RulesCommand {
     Test { file: PathBuf },
     /// The most common unclassified payloads
     Coverage,
+}
+
+impl PeriodArgs {
+    fn request(&self) -> period::Request<'_> {
+        period::Request {
+            last: self.last.as_deref(),
+            from: self.from.as_deref(),
+            to: self.to.as_deref(),
+            period: self.period.as_deref(),
+            at: self.at.as_deref(),
+        }
+    }
 }
 
 impl Command {
@@ -218,15 +238,35 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => error.exit(),
     };
-    if let Command::Firewall(firewall) = &cli.command {
-        return match firewall {
-            FirewallCommand::Apply => match load(&cli) {
-                Ok(loaded) => firewall::apply(&loaded.config),
-                Err(code) => code,
-            },
-            FirewallCommand::Remove => firewall::remove(),
-            FirewallCommand::Show => firewall::show(),
-        };
+    let with_config = |run: &dyn Fn(&driveby_config::Loaded) -> ExitCode| match load(&cli) {
+        Ok(loaded) => run(&loaded),
+        Err(code) => code,
+    };
+    match &cli.command {
+        Command::Init { yes } => return init::run(&config_path(&cli), *yes),
+        Command::Config(ConfigCommand::Check) => {
+            return with_config(&|l| configure::check(l, &config_path(&cli)));
+        }
+        Command::Config(ConfigCommand::Show) => {
+            return with_config(&|l| configure::show(l, &config_path(&cli)));
+        }
+        Command::Status { json } => return with_config(&|l| status::run(&l.config, *json)),
+        Command::Dump(args) => {
+            let options = dump::Options {
+                request: args.period.request(),
+                json: args.json,
+                decode: args.decode,
+            };
+            return with_config(&|l| dump::run(&l.config, &options));
+        }
+        Command::Firewall(firewall) => {
+            return match firewall {
+                FirewallCommand::Apply => with_config(&|l| firewall::apply(&l.config)),
+                FirewallCommand::Remove => firewall::remove(),
+                FirewallCommand::Show => firewall::show(),
+            };
+        }
+        _ => {}
     }
     eprintln!(
         "driveby: this command is not built yet (roadmap {})",

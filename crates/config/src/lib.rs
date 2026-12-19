@@ -24,6 +24,9 @@ pub const DEFAULT_CONFIG_PATH: &str = "/etc/driveby/driveby.toml";
 /// The environment variable that overrides [`DEFAULT_CONFIG_PATH`] (spec 13 §1).
 pub const CONFIG_ENV: &str = "DRIVEBY_CONFIG";
 
+/// The annotated configuration file `driveby init` writes (`deploy/config/driveby.toml`).
+pub const TEMPLATE: &str = include_str!("../../../deploy/config/driveby.toml");
+
 /// The largest configuration file read.
 pub const MAX_CONFIG_BYTES: u64 = 1 << 20;
 
@@ -191,11 +194,54 @@ mod tests {
 
     #[test]
     fn the_annotated_template_is_valid() {
-        let text = include_str!("../../../deploy/config/driveby.toml");
-        let loaded = parse(text.as_bytes()).unwrap();
+        let loaded = parse(TEMPLATE.as_bytes()).unwrap();
         assert_eq!(loaded.sha256.len(), 64);
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
         assert_eq!(loaded.config.listen.port.len(), 21);
+    }
+
+    #[test]
+    fn every_setting_survives_being_written_back() {
+        // What `driveby config show` prints must read back as the same configuration.
+        let text = r#"[sensor]
+id = "vps1"
+capture_level = "all-ports-and-capture"
+exclude_ports = [22, 2222]
+exclude_sources = ["203.0.113.9", "2001:db8::/32"]
+[network]
+context = "lan"
+[[network.host]]
+name = "printer"
+mac = "00:11:22:33:44:55"
+[storage]
+segment = "15m"
+min_free_disk = "5%"
+[retention]
+raw = "400d"
+[listen]
+rx_cap = "128KiB"
+idle_timeout = "1500ms"
+[[listen.port]]
+port = 2323
+response = "silent"
+optional = true
+[[listen.port]]
+port = 123
+protocol = "udp"
+[listen.preset.mine]
+greeting = '220 hi\r\n'
+framing = "line"
+replies = ['250 ok\r\n']
+greet_after = "2s"
+[lookups.keys]
+maxmind = { account_id = 123456, key_file = "/etc/driveby/keys/maxmind" }
+"#;
+        for config in [text, TEMPLATE] {
+            let first = parse(config.as_bytes()).unwrap().config;
+            let written = toml::to_string(&first).unwrap();
+            let again = parse(written.as_bytes()).unwrap_or_else(|e| panic!("{e:?}\n{written}"));
+            assert_eq!(again.config, first, "{written}");
+        }
     }
 
     #[test]

@@ -148,7 +148,7 @@ the exact list is enforced by review and `cargo deny`.
 | Crate | Why | License |
 |-------|-----|---------|
 | `clap` | command line | MIT / Apache-2.0 |
-| `jiff` | time zones and calendar periods (D-040) | MIT / Unlicense |
+| `jiff` (`std`, `tz-system`, `tzdb-zoneinfo`, `tzdb-bundle-always`) | time zones and calendar periods (D-040): the system's zone database, with a bundled copy for containers (D-061) | MIT / Unlicense |
 | `zstd` | segment compression (D-018) | MIT (libzstd: BSD-3-Clause) |
 | `maxminddb` | reading MMDB geo and ASN databases | ISC |
 | `ipnet` | address ranges | MIT / Apache-2.0 |
