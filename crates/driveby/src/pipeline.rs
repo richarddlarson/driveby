@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::{self, SegmentFile};
 use crate::feeds::tables::Tables;
+use crate::novelty;
 use crate::rawdir::{self, Dir};
+use crate::rules::{self, Pack};
 use crate::seal::{self, Outcome};
 use crate::summary::{self, Builder, FileMeta, Input, Kind, Meta, ReadTally};
 
@@ -72,6 +74,8 @@ pub struct Context {
     feeds: driveby_config::file::FeedsConfig,
     /// The feeds, loaded when the first summary needs them.
     tables: std::cell::OnceCell<Option<Arc<Tables>>>,
+    /// The rules, loaded when the first summary needs them.
+    rules: std::cell::OnceCell<Arc<Pack>>,
 }
 
 impl Context {
@@ -98,6 +102,7 @@ impl Context {
             now,
             feeds: config.feeds.clone(),
             tables: std::cell::OnceCell::new(),
+            rules: std::cell::OnceCell::new(),
         })
     }
 
@@ -111,6 +116,16 @@ impl Context {
                 (!tables.versions.is_empty()).then(|| Arc::new(tables))
             })
             .clone()
+    }
+
+    /// The built-in and local rules, loaded once; problems with local rules go in `run`.
+    fn rules(&self, run: &mut LastRun) -> Arc<Pack> {
+        Arc::clone(self.rules.get_or_init(|| {
+            let (pack, problems) = rules::load(&self.data_dir);
+            run.errors
+                .extend(problems.into_iter().map(|p| format!("rules: {p}")));
+            Arc::new(pack)
+        }))
     }
 
     fn state(&self, name: &str) -> PathBuf {
@@ -204,7 +219,8 @@ fn rollup_dir(data_dir: &Path, sensor: &str) -> PathBuf {
     data_dir.join("rollup").join(sensor)
 }
 
-fn hour_path(data_dir: &Path, sensor: &str, hour: Micros) -> PathBuf {
+/// An hour rollup's path.
+pub fn hour_path(data_dir: &Path, sensor: &str, hour: Micros) -> PathBuf {
     let m = UtcMinute::from_micros(hour);
     rollup_dir(data_dir, sensor).join(format!(
         "hour/{:04}/{:02}/{:02}/{:02}.json.zst",
@@ -363,7 +379,7 @@ fn summarize(
         segment.end(),
     );
     meta.length = Some(segment.length().label().to_owned());
-    let mut builder = Builder::new(meta, MINUTE);
+    let mut builder = Builder::new(meta, MINUTE).with_rules(ctx.rules(run));
     if let Some(tables) = ctx.tables(run) {
         builder = builder.with_tables(tables);
     }
@@ -393,7 +409,11 @@ fn summarize(
         }
     }
     builder.meta().files = described;
-    let summary = builder.finish(now_micros());
+    let mut summary = builder.finish(now_micros());
+    if let Err(e) = novelty::mark(&ctx.data_dir, sensor.as_str(), &mut summary) {
+        run.errors
+            .push(format!("{}: first-seen sets: {e}", sensor.as_str()));
+    }
     summary::write(
         &summary_path(&ctx.data_dir, sensor.as_str(), segment),
         &summary,
@@ -534,7 +554,11 @@ fn roll_up(
         }
     }
     let step = step.max(MINUTE);
-    let rollup = summary::merge(meta, step, &parts, now_micros());
+    let mut rollup = summary::merge(meta, step, &parts, now_micros());
+    if rollup.meta.kind == Kind::Hour {
+        let sensor = rollup.meta.sensor.clone();
+        rollup.bursts = novelty::bursts_for(&rollup, |t| hour_path(&ctx.data_dir, &sensor, t));
+    }
     match summary::write(path, &rollup) {
         Ok(()) => run.rolled_up += 1,
         Err(e) => run

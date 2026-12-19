@@ -1,0 +1,59 @@
+# Crawlers: search engines, AI crawlers, SEO and archive bots (spec 11 §6). A user agent can be
+# forged; addresses in a provider's published crawler ranges are matched before any rule, and the
+# rules below say "claims".
+
+- id: crawler.search-engine
+  title: Claims to be a search-engine crawler
+  category: crawler
+  severity: info
+  tags: [search]
+  when:
+    user_agent_matches: '(?i)\b(?:googlebot|google-inspectiontool|storebot-google|bingbot|bingpreview|yandex(?:bot|images|metrika)|baiduspider|duckduckbot|applebot|petalbot|sogou|seznambot|yeti|naverbot|qwantify|mojeekbot|coccocbot)\b'
+  examples:
+    - payload: "GET /robots.txt HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Googlebotish\r\n\r\n"
+      matches: false
+
+- id: crawler.ai
+  title: Claims to be an AI crawler or assistant
+  category: crawler
+  severity: info
+  tags: [ai]
+  when:
+    user_agent_matches: '(?i)\b(?:gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-searchbot|anthropic-ai|ccbot|perplexitybot|perplexity-user|bytespider|amazonbot|meta-externalagent|meta-externalfetcher|facebookbot|diffbot|cohere-ai|youbot|timpibot|imagesiftbot|google-cloudvertexbot|mistralai-user|duckassistbot|ai2bot|omgilibot|webzio-extended)\b'
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: CCBot/2.0 (https://commoncrawl.org/faq/)\r\n\r\n"
+
+- id: crawler.seo
+  title: Claims to be an SEO or marketing crawler
+  category: crawler
+  severity: info
+  tags: [seo]
+  when:
+    user_agent_matches: '(?i)\b(?:ahrefsbot|semrushbot|mj12bot|dotbot|blexbot|serpstatbot|dataforseobot|barkrowler|seekportbot|rogerbot|screaming frog|sitebulb|linkpadbot|megaindex|siteauditbot)\b'
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)\r\n\r\n"
+
+- id: crawler.archive-and-preview
+  title: Claims to be an archive or link-preview bot
+  category: crawler
+  severity: info
+  tags: [archive]
+  when:
+    user_agent_matches: '(?i)\b(?:ia_archiver|archive\.org_bot|heritrix|facebookexternalhit|twitterbot|slackbot|discordbot|telegrambot|linkedinbot|whatsapp|skypeuripreview|pinterestbot)\b'
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)\r\n\r\n"
+
+- id: crawler.robots-txt
+  title: A robots.txt request
+  category: crawler
+  severity: info
+  when:
+    protocol: http
+    path: /robots.txt
+  examples:
+    - payload: "GET /robots.txt HTTP/1.1\r\n\r\n"
+    - payload: "GET /robots.txt.bak HTTP/1.1\r\n\r\n"
+      matches: false

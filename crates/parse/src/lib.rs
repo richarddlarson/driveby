@@ -15,9 +15,11 @@ pub mod extract;
 pub mod feed;
 pub mod http;
 pub mod ident;
+pub mod nuclei;
 pub mod packet;
 pub mod pcapng;
 pub mod ssh;
+pub mod tar;
 pub mod tls;
 
 use std::fmt;

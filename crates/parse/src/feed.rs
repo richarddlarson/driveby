@@ -649,6 +649,150 @@ pub fn address(n: u128) -> IpAddr {
     Ipv6Addr::from(n).to_canonical()
 }
 
+/// A list of networks with a label each: `network label` per line (the scanner lists DriveBy
+/// derives, D-072). A label is a lower-case name of letters, digits, and `-`.
+pub fn labeled_list(bytes: &[u8]) -> Result<Nets, Error> {
+    let mut nets = Nets::default();
+    for line in lines(bytes) {
+        let mut words = line.split_whitespace();
+        let net = words.next().and_then(Net::parse);
+        let label = words.next().filter(|l| label_ok(l));
+        match (net, label, words.next()) {
+            (Some(net), Some(label), None) => nets.push(Some(net), label)?,
+            _ => nets.push(None, "")?,
+        }
+    }
+    Ok(nets)
+}
+
+/// Whether `label` is a short lower-case name.
+pub fn label_ok(label: &str) -> bool {
+    (1..=40).contains(&label.len())
+        && label
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+/// One crawler from `crawler-user-agents.json`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crawler {
+    /// Its regular expression (to be compiled with limits by the caller).
+    pub pattern: String,
+    /// A short name: the pattern's letters.
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+struct CrawlerItem {
+    pattern: String,
+}
+
+/// The longest crawler or agent pattern kept.
+pub const MAX_PATTERN: usize = 300;
+
+/// `crawler-user-agents.json`: patterns, each with a name made from its letters, digits, and
+/// spaces; patterns longer than [`MAX_PATTERN`] are skipped.
+pub fn crawler_agents(bytes: &[u8]) -> Result<(Vec<Crawler>, usize), Error> {
+    let items: Vec<CrawlerItem> =
+        serde_json::from_slice(bytes).map_err(|_| Error::Malformed("crawler JSON"))?;
+    let mut out = Vec::new();
+    let mut skipped = 0usize;
+    for item in items {
+        let name: String = item
+            .pattern
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+            .collect();
+        let name = name.trim().to_owned();
+        if item.pattern.is_empty() || item.pattern.len() > MAX_PATTERN || name.is_empty() {
+            skipped = skipped.saturating_add(1);
+            continue;
+        }
+        if out.len() >= MAX_ENTRIES {
+            return Err(Error::TooLarge("crawlers"));
+        }
+        out.push(Crawler {
+            pattern: item.pattern,
+            name: cut(&name),
+        });
+    }
+    Ok((out, skipped))
+}
+
+/// One AI agent from ai.robots.txt's `robots.json`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiAgent {
+    /// Its user-agent token (`GPTBot`).
+    pub name: String,
+    /// Who runs it.
+    pub operator: String,
+    /// What it does (`Scrapes data to train …`).
+    pub function: String,
+}
+
+#[derive(Deserialize)]
+struct AiItem {
+    #[serde(default)]
+    operator: String,
+    #[serde(default)]
+    function: String,
+}
+
+/// ai.robots.txt's `robots.json`: agent tokens (the `__usage_` notes left out). The operator is
+/// kept as plain text: a Markdown link becomes its words.
+pub fn ai_agents(bytes: &[u8]) -> Result<(Vec<AiAgent>, usize), Error> {
+    let items: std::collections::BTreeMap<String, AiItem> =
+        serde_json::from_slice(bytes).map_err(|_| Error::Malformed("robots JSON"))?;
+    let mut out = Vec::new();
+    let mut skipped = 0usize;
+    for (name, item) in items {
+        let token_ok = (2..=60).contains(&name.len())
+            && !name.starts_with("__")
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_. /".contains(&c));
+        if !token_ok {
+            skipped = skipped.saturating_add(1);
+            continue;
+        }
+        if out.len() >= MAX_ENTRIES {
+            return Err(Error::TooLarge("agents"));
+        }
+        out.push(AiAgent {
+            name,
+            operator: cut(&plain(&item.operator)),
+            function: cut(&plain(&item.function)),
+        });
+    }
+    Ok((out, skipped))
+}
+
+/// Markdown links `[words](url)` as their words; control characters dropped.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        out.push_str(rest.get(..open).unwrap_or_default());
+        let after = rest.get(open.saturating_add(1)..).unwrap_or_default();
+        if let Some(close) = after.find("](") {
+            out.push_str(after.get(..close).unwrap_or_default());
+            let link = after.get(close.saturating_add(2)..).unwrap_or_default();
+            rest = link
+                .find(')')
+                .map_or("", |e| link.get(e.saturating_add(1)..).unwrap_or_default());
+        } else {
+            out.push('[');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -658,6 +802,36 @@ mod tests {
     )]
 
     use super::*;
+
+    #[test]
+    fn labeled_lists_crawlers_and_ai_agents() {
+        let nets = labeled_list(
+            b"192.0.2.0/24 censys\n2001:db8::/32 censys\nbad line here\n198.51.100.0/24 Bad!\n",
+        )
+        .unwrap();
+        assert_eq!(nets.entries.len(), 2);
+        assert_eq!(nets.skipped, 2);
+        assert_eq!(nets.entries[0].1, "censys");
+        let (c, skipped) = crawler_agents(
+            br#"[{"pattern":"Googlebot\\/","url":"x"},{"pattern":""},{"pattern":"[a-z]+"}]"#,
+        )
+        .unwrap();
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0].name, "Googlebot");
+        assert_eq!(skipped, 1);
+        assert!(crawler_agents(b"{}").is_err());
+        let (a, skipped) = ai_agents(br#"{"GPTBot":{"operator":"[OpenAI](https://openai.com)","function":"Training"},"__usage_x":{},"bad\u0000":{}}"#).unwrap();
+        assert_eq!(
+            a,
+            [AiAgent {
+                name: "GPTBot".into(),
+                operator: "OpenAI".into(),
+                function: "Training".into()
+            }]
+        );
+        assert_eq!(skipped, 2);
+        assert_eq!(plain("a [b](c) [d e"), "a b [d e");
+    }
 
     fn n(s: &str) -> u128 {
         number(s.parse().unwrap())

@@ -34,6 +34,7 @@ it requires (D-071; `meta.json` keeps the license each version was downloaded un
 | iptoasn.com | PDDL | no (credited anyway) |
 | Tor exit list | Tor Project, public | no |
 | Cloud and crawler ranges | each publisher's published files | no (credited anyway) |
+| OpenFilters `internet-scanners` (research-scanner ranges) | Unlicense | no (credited anyway) |
 | Spamhaus DROP (EDROP is now part of it) | Spamhaus DROP terms | per terms |
 | FireHOL lists and their sources | each source list's terms (recorded per list in the catalog) | per list |
 | abuse.ch (Feodo, URLhaus, ThreatFox) | CC0 for the blocklists; terms of use for the API | no |

@@ -9,7 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 to 19 (second session; PRs #5 to #13 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 to 19 (second session; PRs #5 to #14 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -86,12 +86,38 @@ Found while building it:
 Every feed parses with no line skipped. Loading them all holds 184 MB (84 MB without the city
 database).
 
-**Next:** R-014 (the rule pack, classification, and novelty). It brings the YAML parser decision
-and the YAML and pattern feeds deferred from R-013.
-
 The owner also kept the `p0f/p0f` GitHub repository as the source of p0f's signatures (D-071
-point 3).
-Waiting on the owner: nothing.
+point 3), and PR #14 recorded that and D-071's acceptance.
+
+Then the owner started R-014. They chose one download of each new feed from the development
+machine, and OpenFilters' `internet-scanners` repository, daily, for the research-scanner ranges.
+**R-014 is done** (D-072, Proposed; on branch `session/2026-12-19-rules`, not yet pushed):
+- a YAML rule format, matched in linear time (`regex`, Aho–Corasick), read with `serde-saphyr`
+  under enforced budgets;
+- 88 rules across every category a rule can give, each with examples that `cargo test` runs, and
+  local rules in `<data_dir>/rules/` with `override: true`;
+- one category per record, in the order identity, rules, Nuclei, AI agents, then `scan-only` or
+  `unknown`; rule matches, tags, CVEs, and KEV marks are kept beside it;
+- five new feeds (38 in all):
+  - `nuclei`, an index of the HTTP templates' request paths, built at download;
+  - `scanners`, from OpenFilters;
+  - `uap-core`, `crawler-agents`, and `ai-robots`, for user-agent families;
+- first-seen sets in `state/seen/`, and bursts in hour rollups;
+- `driveby rules list|test|coverage` and `dump --filter`;
+- DriveBy's own tar reader, with a new fuzz target (`parse_tar`).
+
+Found while building it:
+- `crawler-user-agents` lists HTTP libraries (curl, python-requests) as crawlers, so uap-core names
+  families before it, and only ai.robots.txt's agents affect the category;
+- 3 or fewer templates per path keeps Nuclei's generic paths (`/`, `/login`) out of the index;
+- a rule costs little: about 6 µs per HTTP record for the whole pack.
+
+**Next:** R-015 (the report UI).
+
+Waiting on the owner:
+- a review of D-072, in particular the five new feeds (what DriveBy downloads) and the category
+  order (what reports show);
+- whether to push the branch and open a PR.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -212,7 +238,8 @@ moves there (newest first) and is replaced by the new one.
   feeds (research scanners, Nuclei, `uap-core`, crawler user-agents) moved to R-014.
 
 ### R-014 — Rule pack, classification, and novelty
-- **Status:** Planned. Spec 11 §6–7. The rule format and its YAML parser (a decision), the first rule
+- **Status:** Done (2026-12-19, D-072, Proposed). Spec 11 §6–7; the research-scanner ranges come
+  from the OpenFilters feed (the owner's choice), not `rules/scanners.yaml`. Planned as: the rule format and its YAML parser (a decision), the first rule
   pack (every category), Nuclei and KEV mapping, first-seen sets, burst detection,
   `driveby rules coverage`; and the feeds R-013 left for it (D-071): research-scanner ranges
   (`rules/scanners.yaml`), Nuclei templates, `uap-core`, `crawler-user-agents`, `ai.robots.txt`.

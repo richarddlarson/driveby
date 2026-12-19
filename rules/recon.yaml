@@ -1,0 +1,224 @@
+# Recon: vulnerability scanning, fingerprinting, and hunting for exposed files and services
+# (spec 11 §6).
+
+- id: recon.secret-files
+  title: Hunting for secrets (.env, .git, cloud keys, backups)
+  category: recon
+  severity: medium
+  attack: [T1595.003, T1552.001]
+  tags: [secrets]
+  when:
+    path_matches: '(?i)/(?:\.env(?:\.[\w-]+)?|\.git/(?:config|HEAD|index)|\.aws/credentials|\.ssh/id_[a-z0-9]+|\.docker/config\.json|\.npmrc|\.htpasswd|wp-config\.php[.~](?:bak|old|save|swp|orig|txt)?|config\.(?:json|yml|yaml)|credentials(?:\.json)?|secrets?\.(?:json|ya?ml)|\.DS_Store|(?:backup|db|dump|database|site)\.(?:sql|zip|tar\.gz|tgz|rar))$'
+  examples:
+    - payload: "GET /.env HTTP/1.1\r\n\r\n"
+    - payload: "GET /api/.git/config HTTP/1.1\r\n\r\n"
+    - payload: "GET /backup.sql HTTP/1.1\r\n\r\n"
+    - payload: "GET /environment HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: recon.vulnerability-scanner
+  title: A vulnerability scanner's user agent
+  category: recon
+  severity: medium
+  attack: [T1595.002]
+  tags: [scanner]
+  when:
+    user_agent_contains: [nikto, sqlmap, 'nmap scripting engine', masscan, zgrab, nuclei, wpscan, dirbuster, gobuster, 'fuzz faster u fool', feroxbuster, wfuzz, acunetix, nessus, openvas, jaeles, xray, 'l9scan']
+  examples:
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.00 (Nikto/2.1.6) (Evasions:None) (Test:000001)\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 zgrab/0.x\r\n\r\n"
+    - payload: "GET / HTTP/1.1\r\nUser-Agent: Mozilla/5.0 (X11; Linux x86_64)\r\n\r\n"
+      matches: false
+
+- id: recon.admin-panels
+  title: Looking for admin panels and management consoles
+  category: recon
+  severity: low
+  attack: [T1595.003]
+  tags: [admin]
+  when:
+    path_matches: '(?i)^/(?:phpmyadmin|pma|myadmin|mysqladmin|adminer(?:\.php)?|manager/html|host-manager/html|solr/admin|_ignition/(?:health-check|execute-solution)|server-status|server-info|telescope/requests|jmx-console|web-console|invoker/JMXInvokerServlet|console/login|webadmin|cpanel|whm|plesk|admin(?:istrator)?)(?:/|$)'
+  examples:
+    - payload: "GET /phpmyadmin/ HTTP/1.1\r\n\r\n"
+    - payload: "GET /manager/html HTTP/1.1\r\n\r\n"
+    - payload: "GET /administrators-guide HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: recon.spring-actuator
+  title: Spring Boot actuator endpoints
+  category: recon
+  severity: medium
+  attack: [T1595.003]
+  tags: [java, spring]
+  when:
+    path_matches: '(?i)/actuator(?:/(?:env|heapdump|health|info|mappings|configprops|beans|gateway/routes|loggers|threaddump|prometheus))?/?$'
+  examples:
+    - payload: "GET /actuator/env HTTP/1.1\r\n\r\n"
+    - payload: "GET /actuators HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: recon.wordpress
+  title: WordPress fingerprinting and user enumeration
+  category: recon
+  severity: low
+  attack: [T1595.002]
+  tags: [wordpress]
+  when:
+    path_matches: '(?i)/(?:wp-includes/wlwmanifest\.xml|wp-content/plugins/[^/]+/readme\.txt|wp-json/wp/v2/users|wp-admin/(?:install|setup-config)\.php|wp-content/debug\.log)$'
+  examples:
+    - payload: "GET /blog/wp-includes/wlwmanifest.xml HTTP/1.1\r\n\r\n"
+    - payload: "GET /wp-json/wp/v2/users HTTP/1.1\r\n\r\n"
+    - payload: "GET /wp-content/uploads/a.png HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: recon.router-fingerprint
+  title: Router and device fingerprinting (HNAP, UPnP, device pages)
+  category: recon
+  severity: low
+  attack: [T1595.002]
+  tags: [router, iot]
+  when:
+    path_matches: '(?i)^/(?:HNAP1/?|rootDesc\.xml|description\.xml|upnp/[^?]*\.xml|cgi-bin/luci|webfig/|sdk|evox/about|nice%20ports%2C/Tri%6Eity\.txt%2ebak)$'
+  examples:
+    - payload: "GET /HNAP1/ HTTP/1.1\r\n\r\n"
+    - payload: "GET /nice%20ports%2C/Tri%6Eity.txt%2ebak HTTP/1.0\r\n\r\n"
+    - payload: "GET /hnap HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: recon.cloud-api
+  title: Probing container and cluster APIs (Docker, Kubernetes, etcd)
+  category: recon
+  severity: medium
+  attack: [T1613]
+  tags: [docker, kubernetes, cloud]
+  when:
+    path_matches: '(?i)^/(?:v[\d.]+/)?(?:containers/json|images/json|info|version)$|^/(?:api/v1/(?:pods|namespaces|nodes|secrets)|apis|healthz|runningpods/?|pods|v2/keys/?|v3/kv/range)$'
+    not:
+      user_agent_contains: [kube-probe]
+  examples:
+    - payload: "GET /v1.24/containers/json HTTP/1.1\r\n\r\n"
+      port: 2375
+    - payload: "GET /api/v1/pods HTTP/1.1\r\n\r\n"
+      port: 10250
+    - payload: "GET /healthz HTTP/1.1\r\nUser-Agent: kube-probe/1.30\r\n\r\n"
+      matches: false
+
+- id: recon.elasticsearch
+  title: Elasticsearch and OpenSearch enumeration
+  category: recon
+  severity: low
+  attack: [T1595.002]
+  tags: [database]
+  when:
+    path_matches: '(?i)^/(?:_cat/(?:indices|nodes|health)|_cluster/(?:health|state)|_nodes|_search|_all/_search|_stats)'
+  examples:
+    - payload: "GET /_cat/indices?v HTTP/1.1\r\n\r\n"
+      port: 9200
+    - payload: "GET /cat HTTP/1.1\r\n\r\n"
+      matches: false
+
+- id: recon.database
+  title: A database or cache protocol probe
+  category: recon
+  severity: low
+  attack: [T1046]
+  tags: [database]
+  when:
+    protocol: [redis, memcached, mysql, postgresql, mssql, mongodb]
+    transport: tcp
+  examples:
+    - payload: "*1\r\n$4\r\nINFO\r\n"
+      port: 6379
+    - payload: "stats\r\n"
+      port: 11211
+    - payload_hex: '12 01 00 2f 00 00 01 00 00 00 1a 00 06 01 00 20 00 01 02 00 21 00 01 03 00 22 00 04 04 00 26 00 01 ff 09 00 00 00 00 00 00 00 00 00 00'
+      port: 1433
+
+- id: recon.remote-access
+  title: A remote-access protocol probe (RDP, Telnet, VNC)
+  category: recon
+  severity: low
+  attack: [T1046]
+  tags: [remote-access]
+  when:
+    protocol: [rdp, telnet, vnc]
+  examples:
+    - payload_hex: '03 00 00 2a 25 e0 00 00 00 00 00 43 6f 6f 6b 69 65 3a 20 6d 73 74 73 68 61 73 68 3d 41 64 6d 69 6e 69 73 74 72 0d 0a 01 00 08 00 03 00 00 00'
+      port: 3389
+    - payload_hex: 'ff fd 01 ff fd 1f'
+      port: 23
+
+- id: recon.file-sharing
+  title: An SMB negotiation
+  category: recon
+  severity: low
+  attack: [T1046]
+  tags: [smb]
+  when:
+    protocol: [smb1, smb2]
+  examples:
+    - payload_hex: '00 00 00 54 ff 53 4d 42 72 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00'
+      port: 445
+    - payload_hex: '00 00 00 44 fe 53 4d 42 00 00 00 00 00 00 00 00'
+      port: 445
+
+- id: recon.industrial
+  title: An industrial control protocol probe (Modbus, S7, DNP3, BACnet)
+  category: recon
+  severity: medium
+  attack: [T0846]
+  tags: [ics]
+  when:
+    protocol: [modbus, s7comm, dnp3, bacnet]
+    transport: tcp
+  examples:
+    - payload_hex: '00 01 00 00 00 06 01 03 00 00 00 01'
+      port: 502
+    - payload_hex: '03 00 00 16 11 e0 00 00 00 01 00 c1 02 01 00 c2 02 01 02 c0 01 0a'
+      port: 102
+
+- id: recon.iot-protocols
+  title: An IoT or messaging protocol probe (MQTT, AMQP, RTSP, SIP)
+  category: recon
+  severity: low
+  attack: [T1046]
+  tags: [iot]
+  when:
+    protocol: [mqtt, amqp, rtsp, sip, coap]
+  examples:
+    - payload_hex: '10 10 00 04 4d 51 54 54 04 02 00 3c 00 04 74 65 73 74'
+      port: 1883
+    - payload: "OPTIONS sip:100@192.0.2.1 SIP/2.0\r\nUser-Agent: friendly-scanner\r\n\r\n"
+      transport: udp
+      port: 5060
+    - payload: "OPTIONS rtsp://192.0.2.1:554 RTSP/1.0\r\nCSeq: 1\r\n\r\n"
+      port: 554
+
+- id: recon.debug-ports
+  title: An exposed debugger probe (JDWP, ADB)
+  category: recon
+  severity: medium
+  attack: [T1046]
+  tags: [debug]
+  when:
+    protocol: [jdwp, adb]
+  examples:
+    - payload: "JDWP-Handshake"
+      port: 5005
+    - payload: "CNXN\0\0\0\x01\0\0\x10\0host::\0"
+      port: 5555
+
+- id: recon.http-probe
+  title: A plain request for a web server's front page
+  category: recon
+  severity: info
+  attack: [T1595]
+  tags: [http]
+  when:
+    protocol: http
+    method: [GET, HEAD]
+    path: /
+  examples:
+    - payload: "GET / HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
+    - payload: "GET /index.html HTTP/1.1\r\n\r\n"
+      matches: false

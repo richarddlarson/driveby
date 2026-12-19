@@ -112,6 +112,26 @@ unknown payloads are most common, so new rules can be written for them.
 `<data_dir>/rules/` (loaded after the built-in ones, never replacing them silently: a local rule with
 a built-in id is an error unless it says `override: true`).
 
+**As built (R-014, D-072).**
+- **Rule pack:** 88 rules in `rules/*.yaml`, with rules for every category a rule can give. Every
+  rule's examples run in `cargo test`.
+- **Conditions:**
+  - exact values: `transport`, `port`, `protocol`, `method`, `path`, `ja4`, `hassh`;
+  - case-insensitive substrings: `path_contains`, `query_contains`, `user_agent_contains`;
+  - regular expressions: `*_matches` on the path, query, host, user-agent, SNI, SSH client,
+    username, and password;
+  - headers: `header`, `header_matches`;
+  - the payload's first 64 KiB: `payload_contains`, `payload_icontains`, `payload_matches`,
+    `payload_hex_starts_with`, `payload_empty`.
+- **Category order:** identity first (a crawler's or research scanner's published range, or a
+  scanner's own user agent). Then the rules' most telling category, in the order malware,
+  exploit, credential, proxy-abuse, amplification-probe, recon, research-scan, crawler,
+  misdirected, benign. Then a Nuclei template's CVE (exploit) or a CVE-less template (recon). Then
+  an AI agent named by ai.robots.txt (crawler). Otherwise `scan-only` or `unknown`.
+- **Kept with the category:** rule matches, tags, CVEs, and KEV marks.
+- **Not categories:** cloud, Tor, and blocklists stay enrichment.
+- **Not built:** Suricata.
+
 ## 7. What's new
 `state/seen/` keeps compact sets (hashes) of every key ever seen per dimension: source addresses,
 ASNs, paths, user-agents, JA4s, HASSHs, payload hashes, URLs, rule ids, CVEs. A key not in the set is
@@ -119,6 +139,15 @@ ASNs, paths, user-agents, JA4s, HASSHs, payload hashes, URLs, rule ids, CVEs. A 
 simple **anomaly** checks compare each dimension's count in the segment with the same hour's
 median over the past 4 weeks (when that much history exists) and flag large bursts. The report's
 "What's new" section lists them, newest and rarest first (spec 12 §3).
+
+**As built (R-014, D-072).**
+- **First-seen sets:** `state/seen/<sensor>/<dimension>.bin`, for source, ASN, HTTP path,
+  user-agent, JA4, HASSH, payload hash, rule, and CVE. A set holds sorted hashes, at most 8 million.
+- **Novelty:** a segment's new keys, at most 200 per dimension, go in its summary's `novelty`.
+- **Bursts:** found as each hour rollup is built, comparing the hour with the same hour of the four
+  weeks before. A key is a burst at 20 events or more and at least 10 times the median; all four
+  weeks' rollups must exist. The dimensions checked are port, protocol, category, rule, CVE, ASN,
+  country, JA4, and HASSH.
 
 ## 8. Network context (D-011)
 - **`internet` and `forwarded`:** as above; in `forwarded`, the source-rewriting check of spec 07 §5.

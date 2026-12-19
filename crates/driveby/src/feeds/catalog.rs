@@ -37,6 +37,16 @@ pub enum Format {
     P0f,
     /// The IEEE registry's `oui.csv`.
     Oui,
+    /// `OpenFilters`' `internet-scanners` archive (a gzip tar): stored as `network scanner` lines.
+    ScannersTarGz,
+    /// The Nuclei templates archive (a gzip tar): stored as DriveBy's index of their paths.
+    NucleiTarGz,
+    /// uap-core's `regexes.yaml`.
+    Uap,
+    /// `crawler-user-agents.json`.
+    CrawlerAgents,
+    /// ai.robots.txt's `robots.json`.
+    AiRobots,
 }
 
 impl Format {
@@ -46,6 +56,11 @@ impl Format {
             self,
             Format::CityMmdbGz | Format::AsnMmdbGz | Format::IptoasnGz
         )
+    }
+
+    /// Whether the download is a gzip tar archive DriveBy reads and stores in its own form.
+    pub fn archive(self) -> bool {
+        matches!(self, Format::ScannersTarGz | Format::NucleiTarGz)
     }
 }
 
@@ -62,7 +77,7 @@ pub enum Use {
     Cloud(&'static str),
     /// A verified crawler (its name).
     Crawler(&'static str),
-    /// A research scanner (its name).
+    /// A research scanner (its name; empty when each entry's label names it).
     Scanner(&'static str),
     /// A Tor exit.
     Tor,
@@ -70,6 +85,10 @@ pub enum Use {
     Blocklist,
     /// Exploited CVEs (for the rules, R-014).
     Kev,
+    /// Request paths → Nuclei templates and CVEs (R-014).
+    Nuclei,
+    /// User agents → families, crawlers, AI agents (R-014).
+    UserAgents,
     /// TCP SYN signatures → OS guesses.
     P0f,
     /// MAC prefixes → vendors (LAN context).
@@ -525,6 +544,72 @@ const CATALOG: &[Entry] = &[
             Format::Kev,
             Use::Kev,
             "public domain (U.S. government work)",
+        )
+    },
+    Entry {
+        refresh_hours: 7 * DAY,
+        min_entries: 2_000,
+        max_mib: 64,
+        redirects: &["codeload.github.com"],
+        attribution: Some("Nuclei templates by ProjectDiscovery (MIT)"),
+        ..feed(
+            "nuclei",
+            "Nuclei templates (request paths to CVEs)",
+            "https://github.com/projectdiscovery/nuclei-templates/archive/refs/heads/main.tar.gz",
+            Format::NucleiTarGz,
+            Use::Nuclei,
+            "MIT",
+        )
+    },
+    Entry {
+        min_entries: 500,
+        redirects: &["codeload.github.com"],
+        ..feed(
+            "scanners",
+            "OpenFilters research-scanner ranges",
+            "https://github.com/OpenFilters/internet-scanners/archive/refs/heads/main.tar.gz",
+            Format::ScannersTarGz,
+            Use::Scanner(""),
+            "Unlicense",
+        )
+    },
+    Entry {
+        refresh_hours: 7 * DAY,
+        min_entries: 500,
+        attribution: Some("uap-core by the ua-parser project (Apache-2.0)"),
+        ..feed(
+            "uap-core",
+            "uap-core user-agent families",
+            "https://raw.githubusercontent.com/ua-parser/uap-core/master/regexes.yaml",
+            Format::Uap,
+            Use::UserAgents,
+            "Apache-2.0",
+        )
+    },
+    Entry {
+        refresh_hours: 7 * DAY,
+        min_entries: 500,
+        attribution: Some("crawler-user-agents by Martin Monperrus and contributors (MIT)"),
+        ..feed(
+            "crawler-agents",
+            "Crawler user agents",
+            "https://raw.githubusercontent.com/monperrus/crawler-user-agents/master/crawler-user-agents.json",
+            Format::CrawlerAgents,
+            Use::UserAgents,
+            "MIT",
+        )
+    },
+    Entry {
+        refresh_hours: 7 * DAY,
+        min_entries: 50,
+        attribution: Some("ai.robots.txt by its contributors (MIT)"),
+        ..feed(
+            "ai-robots",
+            "AI crawler and agent user agents",
+            "https://raw.githubusercontent.com/ai-robots-txt/ai.robots.txt/main/robots.json",
+            Format::AiRobots,
+            Use::UserAgents,
+            "MIT",
         )
     },
     Entry {

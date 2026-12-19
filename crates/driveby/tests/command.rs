@@ -535,3 +535,99 @@ fn a_run_enriches_sources_with_the_feeds() {
     assert_eq!(row["enrichment"]["coordinates"][0], 5237);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_run_classifies_and_finds_whats_new() {
+    let dir = temp("classify");
+    let config = write_config(&dir, &dir);
+    let recorded = record_past(&dir);
+    install_feed(
+        &dir,
+        "scanners",
+        "20261201T000000Z",
+        b"203.0.113.2/32 censys\n",
+    );
+    let run = driveby(&config, &["run"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let all = summaries(&dir);
+    assert!(
+        all[0]["meta"]["rules_version"]
+            .as_str()
+            .unwrap()
+            .starts_with("builtin-")
+    );
+    // libssh is a brute-force client; the scanner's address outranks the rule.
+    assert_eq!(counted(&all, "category", "credential"), recorded * 3 / 4);
+    assert_eq!(counted(&all, "category", "research-scan"), recorded / 4);
+    assert_eq!(
+        counted(&all, "rule", "credential.ssh-brute-force-client"),
+        recorded
+    );
+    assert_eq!(counted(&all, "source_type", "scanner:censys"), recorded / 4);
+    // Each source is new once, in whichever segment it first appeared.
+    let mut new: Vec<String> = all
+        .iter()
+        .filter_map(|s| s["novelty"]["source"].as_array())
+        .flatten()
+        .map(|k| k.as_str().unwrap().to_owned())
+        .collect();
+    new.sort();
+    assert_eq!(
+        new,
+        ["203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"]
+    );
+    assert!(dir.join("data/state/seen/test1/source.bin").exists());
+
+    // Records that match a filter, and none that don't.
+    let dump = driveby(
+        &config,
+        &[
+            "dump",
+            "--last",
+            "4h",
+            "--filter",
+            "ssh_client_matches: '^libssh'",
+        ],
+    );
+    let stderr = String::from_utf8(dump.stderr).unwrap();
+    assert!(stderr.contains(&format!("{recorded} events")), "{stderr}");
+    let dump = driveby(
+        &config,
+        &["dump", "--last", "4h", "--filter", "{port: [80, 443]}"],
+    );
+    let stderr = String::from_utf8(dump.stderr).unwrap();
+    assert!(stderr.contains("0 events"), "{stderr}");
+    let bad = driveby(&config, &["dump", "--filter", "colour: red"]);
+    assert_eq!(bad.status.code(), Some(2));
+
+    // The rule pack's commands.
+    let list = driveby(&config, &["rules", "list"]);
+    assert!(list.status.success());
+    let stdout = String::from_utf8(list.stdout).unwrap();
+    assert!(stdout.contains("exploit.log4shell"), "{stdout}");
+    let file = dir.join("mine.yaml");
+    std::fs::write(
+        &file,
+        "- id: local.ssh\n  title: SSH\n  category: recon\n  severity: low\n  when:\n    protocol: ssh\n  examples:\n    - payload: \"SSH-2.0-x\\r\\n\"\n      port: 22\n",
+    )
+    .unwrap();
+    assert!(
+        driveby(&config, &["rules", "test", file.to_str().unwrap()])
+            .status
+            .success()
+    );
+    std::fs::write(&file, "- id: local.ssh\n").unwrap();
+    assert_eq!(
+        driveby(&config, &["rules", "test", file.to_str().unwrap()])
+            .status
+            .code(),
+        Some(1)
+    );
+    let coverage = driveby(&config, &["rules", "coverage"]);
+    assert!(coverage.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}

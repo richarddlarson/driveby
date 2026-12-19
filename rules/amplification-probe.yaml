@@ -1,0 +1,199 @@
+# Amplification probes: UDP queries that look for reflectors to use in denial-of-service attacks
+# (spec 11 §6). DriveBy never answers UDP (D-010).
+
+- id: amplification-probe.dns-any
+  title: A DNS ANY query
+  category: amplification-probe
+  severity: medium
+  attack: [T1498.002]
+  tags: [dns, reflection]
+  when:
+    transport: udp
+    protocol: dns
+    payload_matches: '(?-u)\x00\x00[\xff\x10]\x00\x01'
+  examples:
+    - payload_hex: '12 34 01 00 00 01 00 00 00 00 00 00 07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 00 ff 00 01'
+      transport: udp
+    - payload_hex: '12 34 01 00 00 01 00 00 00 00 00 00 07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 00 01 00 01'
+      transport: udp
+      matches: false
+
+- id: amplification-probe.dns
+  title: A DNS query (an open-resolver test)
+  category: amplification-probe
+  severity: low
+  attack: [T1498.002]
+  tags: [dns, reflection]
+  when:
+    transport: udp
+    protocol: dns
+  examples:
+    - payload_hex: '12 34 01 00 00 01 00 00 00 00 00 00 07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 00 01 00 01'
+      transport: udp
+    - payload_hex: '00 00 00 00 00 01 00 00 00 00 00 00 09 5f 73 65 72 76 69 63 65 73 07 5f 64 6e 73 2d 73 64 04 5f 75 64 70 05 6c 6f 63 61 6c 00 00 0c 00 01'
+      transport: udp
+      port: 5353
+    - payload: "hello"
+      transport: udp
+      matches: false
+
+- id: amplification-probe.ntp-monlist
+  title: An NTP monlist request
+  category: amplification-probe
+  severity: high
+  cve: [CVE-2013-5211]
+  attack: [T1498.002]
+  tags: [ntp, reflection]
+  when:
+    transport: udp
+    protocol: ntp
+    payload_hex_starts_with: ['17 00 03 2a', '17 00 02 2a', '16 00 03 2a']
+  examples:
+    - payload_hex: '17 00 03 2a 00 00 00 00'
+      transport: udp
+      port: 123
+    - payload_hex: '16 02 00 01 00 00 00 00 00 00 00 00'
+      transport: udp
+      port: 123
+      matches: false
+
+- id: amplification-probe.ntp
+  title: An NTP query
+  category: amplification-probe
+  severity: low
+  attack: [T1498.002]
+  tags: [ntp, reflection]
+  when:
+    transport: udp
+    protocol: ntp
+  examples:
+    - payload_hex: '16 02 00 01 00 00 00 00 00 00 00 00'
+      transport: udp
+      port: 123
+    - payload_hex: '23 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00'
+      transport: udp
+      port: 123
+
+- id: amplification-probe.memcached
+  title: A memcached UDP request
+  category: amplification-probe
+  severity: high
+  cve: [CVE-2018-1000115]
+  attack: [T1498.002]
+  tags: [memcached, reflection]
+  when:
+    transport: udp
+    protocol: memcached
+  examples:
+    - payload_hex: '00 01 00 00 00 01 00 00 73 74 61 74 73 0d 0a'
+      transport: udp
+      port: 11211
+    - payload: "stats\r\n"
+      port: 11211
+      matches: false
+
+- id: amplification-probe.ssdp
+  title: An SSDP M-SEARCH
+  category: amplification-probe
+  severity: medium
+  attack: [T1498.002]
+  tags: [ssdp, upnp, reflection]
+  when:
+    transport: udp
+    protocol: ssdp
+  examples:
+    - payload: "M-SEARCH * HTTP/1.1\r\nHost: 239.255.255.250:1900\r\nMan: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n"
+      transport: udp
+      port: 1900
+    - payload: "M-SEARCH * HTTP/1.1\r\n\r\n"
+      port: 1900
+      matches: false
+
+- id: amplification-probe.snmp
+  title: An SNMP request
+  category: amplification-probe
+  severity: low
+  attack: [T1498.002]
+  tags: [snmp, reflection]
+  when:
+    transport: udp
+    protocol: snmp
+  examples:
+    - payload_hex: '30 29 02 01 01 04 06 70 75 62 6c 69 63 a0 1c 02 04 12 34 56 78 02 01 00 02 01 00 30 0e 30 0c 06 08 2b 06 01 02 01 01 01 00 05 00'
+      transport: udp
+      port: 161
+
+- id: amplification-probe.cldap
+  title: A connectionless LDAP root search
+  category: amplification-probe
+  severity: medium
+  attack: [T1498.002]
+  tags: [ldap, reflection]
+  when:
+    transport: udp
+    port: 389
+    payload_hex_starts_with: '30'
+  examples:
+    - payload_hex: '30 25 02 01 01 63 20 04 00 0a 01 00 0a 01 00 02 01 00 02 01 00 01 01 00 87 0b 6f 62 6a 65 63 74 43 6c 61 73 73 30 00'
+      transport: udp
+      port: 389
+    - payload_hex: '30 25'
+      port: 389
+      matches: false
+
+- id: amplification-probe.legacy-udp
+  title: A legacy UDP service probe (chargen, QOTD, NetBIOS, portmapper, ARD, Ubiquiti, WS-Discovery)
+  category: amplification-probe
+  severity: medium
+  attack: [T1498.002]
+  tags: [reflection]
+  when:
+    transport: udp
+    port: [17, 19, 111, 137, 3283, 3702, 10001]
+  examples:
+    - payload: "\n"
+      transport: udp
+      port: 19
+    - payload_hex: '01 00 00 00'
+      transport: udp
+      port: 10001
+    - payload: "\n"
+      transport: udp
+      port: 20
+      matches: false
+
+- id: amplification-probe.game-server
+  title: A game-server query
+  category: amplification-probe
+  severity: low
+  attack: [T1498.002]
+  tags: [game, reflection]
+  when:
+    transport: udp
+    payload_contains: ["TSource Engine Query", "getstatus", "getinfo"]
+    payload_hex_starts_with: 'ff ff ff ff'
+  examples:
+    - payload_hex: 'ff ff ff ff 54 53 6f 75 72 63 65 20 45 6e 67 69 6e 65 20 51 75 65 72 79 00'
+      transport: udp
+      port: 27015
+    - payload: "getstatus"
+      transport: udp
+      port: 27960
+      matches: false
+
+- id: amplification-probe.coap-bacnet
+  title: A CoAP or BACnet discovery request
+  category: amplification-probe
+  severity: low
+  attack: [T1498.002]
+  tags: [iot, reflection]
+  when:
+    transport: udp
+    protocol: [coap, bacnet]
+  examples:
+    - payload_hex: '40 01 01 01 bb 2e 77 65 6c 6c 2d 6b 6e 6f 77 6e 04 63 6f 72 65'
+      transport: udp
+      port: 5683
+    - payload_hex: '81 0a 00 0c 01 20 ff ff 00 ff 10 08'
+      transport: udp
+      port: 47808

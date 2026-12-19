@@ -143,7 +143,6 @@ impl Hll {
     }
 
     /// How many registers hold each rank (index 0 to `max_rank`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the reports read it (R-016)"))]
     fn histogram(&self) -> Vec<u32> {
         let mut counts = vec![0u32; usize::from(self.max_rank()) + 1];
         let mut set = 0u32;
@@ -173,7 +172,6 @@ impl Hll {
     }
 
     /// The estimated number of distinct items.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the reports read it (R-016)"))]
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -203,7 +201,6 @@ impl Hll {
     clippy::float_cmp,
     reason = "the series ends when adding a term no longer changes it"
 )]
-#[cfg_attr(not(test), expect(dead_code, reason = "the reports read it (R-016)"))]
 fn sigma(mut x: f64) -> f64 {
     if x >= 1.0 {
         return f64::INFINITY;
@@ -225,7 +222,6 @@ fn sigma(mut x: f64) -> f64 {
     clippy::float_cmp,
     reason = "the series ends when adding a term no longer changes it"
 )]
-#[cfg_attr(not(test), expect(dead_code, reason = "the reports read it (R-016)"))]
 fn tau(mut x: f64) -> f64 {
     if x <= 0.0 || x >= 1.0 {
         return 0.0;
@@ -436,7 +432,6 @@ impl Table {
     }
 
     /// A key's row.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the reports read it (R-016)"))]
     pub fn get(&self, key: &str) -> Option<&Row> {
         self.rows.get(key)
     }
@@ -458,7 +453,6 @@ impl Table {
     }
 
     /// Every event counted, kept or not.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the reports read it (R-016)"))]
     pub fn total(&self) -> u64 {
         self.rows
             .values()

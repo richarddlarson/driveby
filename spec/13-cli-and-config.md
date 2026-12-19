@@ -64,8 +64,10 @@ sensor and source, whether it is recording, the last minute's counters, disk use
 `dump` shows the last 15 minutes by default: one line per event in the report time zone, then the
 first 512 payload bytes, escaped; `--json` shows everything, ASCII only. `--decode` (R-012, D-070)
 adds what the parsers found under each connection and datagram (with `--json`, a `decoded` object)
-and shows packet captures one packet per line; without it they are only counted. `--filter` comes
-with the rule conditions (R-014).
+and shows packet captures one packet per line; without it they are only counted. `--filter EXPR`
+(R-014, D-072) keeps the connections and datagrams that match rule conditions written as YAML
+(`'protocol: http'`, `'{port: [22, 2222], payload_empty: false}'`); packets are then counted, not
+shown, and a filter that isn't valid is a configuration error (exit 2).
 
 **As built (R-011, D-062).** `driveby run` takes the lock, seals, summarizes, and rolls up; it says
 what it did, writes `state/last-run.json` for `status`, and exits with 1 if a file couldn't be
@@ -78,6 +80,17 @@ named), one line per feed: `downloaded <version> (<size>, <entries> entries)`, `
 due`, `turned off in the configuration`, or `failed: <why>`. It exits 1 if any failed, and 3 if
 another update holds `state/feeds.lock`. `driveby feeds list` prints a table: feed, on, version,
 age, size, entries, license. Both warn about unknown names in `[feeds] disabled` and `enabled`.
+
+**As built (R-014, D-072).**
+- **`driveby rules list`** prints one line per rule: id, category, severity, title, CVEs and
+  ATT&CK techniques, and the file a local rule came from. Then it prints the count and the pack's
+  version. It exits 1 if a file in `<data_dir>/rules/` has problems, and names them.
+- **`driveby rules test FILE`** compiles each rule in the file and runs its examples (the
+  fixtures). It prints `ok` or `FAIL` per rule, and exits 1 on any failure. A rule without
+  examples fails, and so does one with a built-in rule's id unless it says `override: true`.
+- **`driveby rules coverage`** reads the last week's hour rollups of every sensor. It prints how
+  many records were `unknown`, the ports with the most, and the 20 most common unknown payloads by
+  hash, each with an escaped sample when one was kept.
 
 **Output.** Everything printed to a terminal passes through one sanitizer that escapes control
 characters, bidirectional overrides, and invalid UTF-8 (D-039). `--json` outputs are JSON with the

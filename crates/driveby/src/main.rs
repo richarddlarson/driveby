@@ -13,9 +13,11 @@ mod egress;
 mod feeds;
 mod firewall;
 mod init;
+mod novelty;
 mod period;
 mod pipeline;
 mod rawdir;
+mod rules;
 mod seal;
 mod show;
 mod sketch;
@@ -151,6 +153,9 @@ struct DumpArgs {
     /// Print JSON instead of text
     #[arg(long)]
     json: bool,
+    /// Only records matching rule conditions written as YAML, such as 'protocol: http'
+    #[arg(long, value_name = "EXPR")]
+    filter: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -173,11 +178,11 @@ enum FirewallCommand {
 
 #[derive(Debug, Subcommand)]
 enum RulesCommand {
-    /// List the rules
+    /// List the rules, built-in and local
     List,
-    /// Test a rule file against the fixtures
+    /// Check a rule file and run its rules' examples
     Test { file: PathBuf },
-    /// The most common unclassified payloads
+    /// The payloads and ports no rule recognized in the last week
     Coverage,
 }
 
@@ -264,6 +269,7 @@ fn main() -> ExitCode {
                 request: args.period.request(),
                 json: args.json,
                 decode: args.decode,
+                filter: args.filter.as_deref(),
             };
             return with_config(&|l| dump::run(&l.config, &options));
         }
@@ -275,6 +281,13 @@ fn main() -> ExitCode {
             return with_config(&|l| feeds::run_update(&l.config, names));
         }
         Command::Feeds(FeedsCommand::List) => return with_config(&|l| feeds::run_list(&l.config)),
+        Command::Rules(RulesCommand::List) => {
+            return with_config(&|l| rules::command::run_list(&l.config));
+        }
+        Command::Rules(RulesCommand::Test { file }) => return rules::command::run_test(file),
+        Command::Rules(RulesCommand::Coverage) => {
+            return with_config(&|l| rules::command::run_coverage(&l.config));
+        }
         Command::Firewall(firewall) => {
             return match firewall {
                 FirewallCommand::Apply => with_config(&|l| firewall::apply(&l.config)),

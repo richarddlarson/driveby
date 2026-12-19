@@ -27,8 +27,11 @@ Every target also asserts the parser's limits (no allocation beyond a fixed mult
 CI runs each target briefly on pull requests and longer nightly; crashes become regression fixtures.
 `fuzz/` is a standalone `cargo-fuzz` crate (D-055): `cargo +nightly fuzz run <target>`. Targets so
 far: `record_reader`, `config`, `segment_name` (R-004); `parse_ident`, `parse_http`, `parse_tls`,
-`parse_ssh`, `parse_pcapng`, `parse_packet`, `parse_extract` (R-012), each also covered by a
-`proptest` property in its module so `cargo test` exercises it on stable.
+`parse_ssh`, `parse_pcapng`, `parse_packet`, `parse_extract` (R-012), `parse_feed` (R-013, with the
+scanner, crawler, and AI agent lists since R-014), and `parse_tar` (R-014: the tar reader and the
+Nuclei template and index readers), each also covered by a `proptest` property in its module so
+`cargo test` exercises it on stable. The rule-pack loader is tested by every built-in rule's
+examples, which `cargo test` runs (D-072), and by `driveby rules test` for the owner's files.
 
 ## 4. Integration tests (`tests/`)
 - **The sensors for real:** start `driveby-listen` (and, where the runner allows `CAP_NET_RAW`,

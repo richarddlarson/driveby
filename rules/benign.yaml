@@ -1,0 +1,23 @@
+# Benign: monitoring and plain checks (spec 11 §6).
+
+- id: benign.uptime-monitor
+  title: An uptime or health monitor
+  category: benign
+  severity: info
+  tags: [monitoring]
+  when:
+    user_agent_contains: [uptimerobot, pingdom, statuscake, site24x7, 'better uptime', betteruptime, 'elb-healthchecker', googlehc, 'kube-probe', 'updown.io', hetrixtools, freshping, 'cloudflare-healthchecks']
+  examples:
+    - payload: "HEAD / HTTP/1.1\r\nUser-Agent: Mozilla/5.0+(compatible; UptimeRobot/2.0; http://www.uptimerobot.com/)\r\n\r\n"
+
+- id: benign.well-known
+  title: A well-known metadata request (security.txt, ACME challenge)
+  category: benign
+  severity: info
+  when:
+    path_matches: '(?i)^/(?:\.well-known/(?:security\.txt|acme-challenge/[\w-]+|change-password|traffic-advice)|security\.txt)$'
+  examples:
+    - payload: "GET /.well-known/security.txt HTTP/1.1\r\n\r\n"
+    - payload: "GET /.well-known/acme-challenge/abc-DEF_123 HTTP/1.1\r\n\r\n"
+    - payload: "GET /.well-known/ HTTP/1.1\r\n\r\n"
+      matches: false

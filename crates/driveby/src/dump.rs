@@ -24,6 +24,14 @@ pub struct Options<'a> {
     pub json: bool,
     /// `--decode`.
     pub decode: bool,
+    /// `--filter`: rule conditions (R-014).
+    pub filter: Option<&'a str>,
+}
+
+/// Compiles a `--filter` expression: rule conditions written as YAML (spec 11 §6).
+pub fn filter(expr: &str) -> Result<crate::rules::engine::Node, String> {
+    let when: crate::rules::engine::When = crate::rules::parse_one(expr)?;
+    crate::rules::engine::compile(when)
 }
 
 /// What was read and what was left out, for the closing line.
@@ -58,6 +66,13 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let filter = match options.filter.map(filter).transpose() {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("driveby dump: --filter: {}", escape(&e));
+            return ExitCode::from(2);
+        }
+    };
     let period = match period::resolve(&options.request, "15m", &tz, Timestamp::now()) {
         Ok(period) => period,
         Err(e) => {
@@ -78,6 +93,7 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
         config,
         (start, end),
         (options.json, options.decode),
+        filter.as_ref(),
         &tz,
         &mut out,
         &mut tally,
@@ -129,6 +145,7 @@ fn dump(
     config: &Config,
     (start, end): (u64, u64),
     (json, decode): (bool, bool),
+    filter: Option<&crate::rules::engine::Node>,
     tz: &jiff::tz::TimeZone,
     out: &mut impl Write,
     tally: &mut Tally,
@@ -156,7 +173,8 @@ fn dump(
         let files = data::between(&dir, start, end)
             .map_err(|e| in_context(&dir.display().to_string(), e))?;
         for file in files {
-            if file.name.source == Source::Capture && !decode {
+            // A filter matches connections and datagrams; packets are counted, not shown.
+            if file.name.source == Source::Capture && (!decode || filter.is_some()) {
                 tally.packets += 1;
                 continue;
             }
@@ -191,6 +209,16 @@ fn dump(
                 };
                 if event.ts() < start || event.ts() >= end {
                     continue;
+                }
+                if let Some(node) = filter {
+                    let matched = match &event {
+                        Event::Conn(c) => node.eval(&analyze::conn(c).fields, &c.rx.0),
+                        Event::Dgram(d) => node.eval(&analyze::dgram(d).fields, &d.data.0),
+                        _ => false,
+                    };
+                    if !matched {
+                        continue;
+                    }
                 }
                 tally.events += 1;
                 let decoded = match (&event, decode) {

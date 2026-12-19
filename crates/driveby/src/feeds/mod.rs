@@ -3,7 +3,9 @@
 //! must parse and have a minimum number of entries), and installed as a new version; a feed that
 //! fails keeps its last good version.
 
+pub mod agents;
 pub mod catalog;
+pub mod derive;
 pub mod store;
 pub mod tables;
 #[cfg(test)]
@@ -11,7 +13,7 @@ pub mod testdb;
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{self, Read as _};
+use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::process::ExitCode;
@@ -186,7 +188,14 @@ fn download(
     }
     let (validators, url) = got.ok_or("no address to download from")?;
     let data_path = temp.join(store::DATA);
-    if f.format.gzip() {
+    if f.format.archive() {
+        let cap = f.max_bytes.saturating_mul(8).min(MAX_DECOMPRESSED);
+        let input = File::open(&raw).map_err(|e| e.to_string())?;
+        let derived = derive::archive(f.format, io::BufReader::new(input), cap)?;
+        let mut out = new_file(&data_path).map_err(|e| e.to_string())?;
+        out.write_all(&derived).map_err(|e| e.to_string())?;
+        std::fs::remove_file(&raw).map_err(|e| e.to_string())?;
+    } else if f.format.gzip() {
         let cap = f.max_bytes.saturating_mul(8).min(MAX_DECOMPRESSED);
         let input = File::open(&raw).map_err(|e| e.to_string())?;
         let mut decoder = flate2::read::GzDecoder::new(io::BufReader::new(input)).take(cap + 1);
@@ -361,7 +370,6 @@ pub fn run_list(config: &Config) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
 
     use super::*;
     use crate::egress::fake::{Answer, Fake};

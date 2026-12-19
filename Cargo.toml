@@ -45,6 +45,9 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 etherparse = { version = "0.21", default-features = false, features = ["std"] }
 landlock = "0.4"
 libc = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+aho-corasick = { version = "1", default-features = false, features = ["std", "perf-literal"] }
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 # Geo and ASN databases, read into memory (no mmap: D-071).
 maxminddb = { version = "0.34", default-features = false }
 # HASSH is an MD5 (D-070).

@@ -16,6 +16,7 @@ Everything lives under `[storage] data_dir` (default `/var/lib/driveby`):
 │   └── month/YYYY/MM.json.zst         # months in the report time zone
 ├── state/                             # run lock, last run, first-seen sets, seal log
 ├── feeds/<feed>/<version>/            # downloaded datasets (spec 10 §2)
+├── rules/                             # the owner's local rules (spec 11 §6)
 ├── cache/                             # lookup caches (spec 10 §4)
 └── reports/                           # default report output (spec 12 §4)
 ```
@@ -192,7 +193,11 @@ HASSH, URLs defanged, a port's unexpected protocol), and from the packets SYN fi
 tells, scanned ports, and `syn_only_scans`; the format stayed 1. **R-013 (D-071)** added each kept
 source row's `enrichment` snapshot (location, network, types, lists), the dimensions `country`,
 `city`, `asn`, `source_type`, `list`, and `os_guess`, and the feeds' versions in `meta.feeds`; the
-format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
+format stayed 1. **R-014 (D-072)** classifies every record: the dimensions `category`, `rule`,
+`tag`, `cve`, `kev`, `nuclei`, `ua_family`, `unknown_port`, and `unknown_payload`, a `category`
+series, samples by category (20) and by rule (`rule:<id>`, 5) in place of `unclassified`,
+`meta.rules_version`, `novelty` (each dimension's new keys, from `state/seen/<sensor>/`), and in
+hour rollups and longer `bursts`; the format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
 the newest two kept.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period
