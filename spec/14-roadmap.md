@@ -89,8 +89,9 @@ database).
 **Next:** R-014 (the rule pack, classification, and novelty). It brings the YAML parser decision
 and the YAML and pattern feeds deferred from R-013.
 
-Waiting on the owner: whether the `p0f/p0f` GitHub repository is an acceptable source for p0f's
-signatures (D-071 point 3).
+The owner also kept the `p0f/p0f` GitHub repository as the source of p0f's signatures (D-071
+point 3).
+Waiting on the owner: nothing.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
