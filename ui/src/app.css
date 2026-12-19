@@ -1,0 +1,51 @@
+/* System fonts only: reports load nothing from anywhere (spec 12 §6). */
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f8;
+  --fg: #1b1c1f;
+  --muted: #5d6068;
+  --danger: #b3261e;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a;
+    --fg: #e8e9ec;
+    --muted: #a2a6af;
+    --danger: #f2b8b5;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+.period,
+.note {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--danger);
+}

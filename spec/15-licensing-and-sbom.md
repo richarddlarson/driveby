@@ -14,7 +14,8 @@ allowed option is enough). Exceptions only by a recorded decision.
 - **Rust:** `cargo deny check` enforces the list (`deny.toml`, as tmdu's), plus advisories, bans
   (no duplicate versions where avoidable, no wildcards), and sources (crates.io only).
 - **The report UI:** `cargo xtask ui` runs a license check over the production dependency tree of
-  `ui/package-lock.json` against the same list, and fails on anything else. Development-only tools
+  `ui/package-lock.json` against the same list (read from `deny.toml`, so there is one list), and
+  fails on anything else (D-050). Development-only tools
   (Vite, ESLint, Playwright) must have OSI-approved licenses but are not shipped.
 - **Bundled data:** the Natural Earth country shapes (public domain) are the only data bundled in
   the UI. The rule pack is the project's own work (MIT); rules that cite outside research link to it.

@@ -1,0 +1,15 @@
+[package]
+name = "driveby-listen"
+description = "DriveBy's listener: records every connection and datagram on the configured ports (spec 06)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+driveby-config.workspace = true

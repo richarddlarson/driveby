@@ -23,11 +23,11 @@ committed.
 ```sh
 cargo build                # every program
 cargo test                 # the test suite
-cargo xtask ui             # rebuild the report UI after changing ui/
-cargo xtask demo           # a sample report from synthetic traffic, in target/demo/
+cargo xtask ui             # check the report UI and rebuild ui/dist/ after changing ui/
+cd ui && npm run dev       # the report UI's development page, with live reload
 ```
 
-(These commands arrive with the workspace, roadmap item R-002.)
+A sample report from synthetic traffic (`cargo xtask demo`) arrives with the reporter.
 
 ## Before every commit
 

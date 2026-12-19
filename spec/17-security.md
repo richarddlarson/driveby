@@ -40,9 +40,13 @@ or renders traffic data.
   maximum; arithmetic on input-derived values is checked or saturating.
 - No `unwrap`, `expect`, or slice indexing on input-derived data (clippy denies them in `parse`,
   `record`, `listen`, `capture`).
-- A panic in a sensor aborts the process (`panic = "abort"`); systemd restarts it. A panic is a bug,
-  never a defense. The reporter catches nothing either: a failing segment is skipped and reported,
-  and the run continues with the next.
+- A panic in a sensor aborts the process (`panic = "abort"`, D-047); systemd restarts it. A panic is
+  a bug, never a defense.
+- The reporter's errors are values: a segment that fails to read or parse is skipped and reported,
+  and the run continues with the next. A panic (a bug) aborts the whole run, so before summarizing a
+  segment the reporter writes its name to `state/in-progress`; a run that finds a segment left there
+  by an aborted run **quarantines** it (skips it, keeps it, and reports it in `driveby status` and the
+  health panel), so one bad segment can't stop every later run.
 - Time is taken from the system clock only; nothing in traffic sets a time used for storage.
 
 ## 3. Process hardening (D-027)

@@ -145,11 +145,11 @@ cargo fmt --all --check \
   && cargo build --release --locked
 ```
 
-`cargo xtask gate` runs exactly this chain (D-035), and, when `ui/` has changed, also the UI's
-checks: `npm ci --ignore-scripts`, type checking, linting (including the ban on `{@html}`), its unit
-tests, and a rebuild that must match the committed `ui/dist/` (D-022). `cargo fmt --all` fixes
-formatting. Until the Cargo workspace exists (R-002), the gate is "the spec reads correctly and
-`git status` shows only intended files".
+`cargo xtask gate` runs exactly this chain (D-035, D-050), then, when `ui/` differs from
+`origin/main` (or with `--ui`), the UI's checks: the Node.js version, `npm ci --ignore-scripts`, type
+checking, linting (including the HTML ban of D-049), its unit tests, the license check, and a
+rebuild that must match the committed `ui/dist/` (D-022). `cargo fmt --all` fixes formatting;
+`cargo xtask ui` rebuilds `ui/dist/` after a UI change.
 
 - After pushing, confirm the CI run on GitHub is green. A local pass is not proof. The `ci-shipper`
   agent waits for the run and reports the result.

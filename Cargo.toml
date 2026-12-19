@@ -1,0 +1,42 @@
+[workspace]
+members = ["crates/*", "xtask"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/richarddlarson/driveby"
+publish = false
+
+# Lints for every crate in the workspace (D-047). `cargo clippy -- -D warnings` turns each warning
+# into an error in the commit gate.
+[workspace.lints.rust]
+# Allowed only in the two `sys.rs` modules of spec 17 §3, each block with a `// SAFETY:` comment.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that cost more than they catch in this code base.
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# Safety rules of spec 17 §2–3.
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[workspace.dependencies]
+# Shared libraries of the workspace (spec 05 §5), each added here when a crate first uses it.
+driveby-config = { path = "crates/config" }
+
+# One release profile for every program (D-047): a panic aborts (spec 17 §2).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

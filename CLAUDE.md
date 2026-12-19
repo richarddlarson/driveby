@@ -23,10 +23,10 @@ MIT-licensed, at `github.com/richarddlarson/driveby`.
   was the bootstrap commit, D-038). Push, open PRs, and merge **only when the owner asks**, through
   the background `ci-shipper` agent (`.claude/agents/ci-shipper.md`); a hook blocks those commands
   in the main session (marker `DRIVEBY_CI_AGENT=1`). Merge commits only.
-- **Commit gate** — run before every commit; commit only if it all passes:
-  `cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo build --release --locked`
-  (`cargo xtask gate` once it exists, which adds the UI checks). Until the Cargo workspace exists
-  (R-002), check that the spec reads correctly and `git status` shows only intended files.
+- **Commit gate** — run `cargo xtask gate` before every commit; commit only if it passes. It runs
+  `cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo build --release --locked`,
+  then the report UI's checks when `ui/` changed (`--ui` forces them). After changing `ui/`, run
+  `cargo xtask ui` and commit the rebuilt `ui/dist/` (D-022, D-050).
 - **The sensors only record** (D-008): no parsing, enrichment, outbound connections, or serving in
   `driveby-listen`/`-capture`/`-emulate`. Every limit in spec 06 §5 holds; never answer UDP (D-010).
 - **Traffic data is hostile and never interpreted** (D-039): never in a shell command, path, regex,
@@ -41,4 +41,4 @@ MIT-licensed, at `github.com/richarddlarson/driveby`.
 Rust is installed with `rustup` in the owner's account; the project pins its toolchain in
 `rust-toolchain.toml` (1.100.1, R-002). If `cargo` isn't on `PATH` in a fresh shell, run
 `. "$HOME/.cargo/env"`. Node.js 24 LTS (only for changing the report UI, D-044) is installed in the
-owner's account at R-002.
+owner's account at `~/.local/opt/node-v24.24.0-linux-x64/`, linked into `~/.local/bin` (D-051).

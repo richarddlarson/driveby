@@ -7,3 +7,5 @@ format are listed with the release that makes them.
 
 ## [Unreleased]
 - The complete specification (`spec/`), and the repository's community files.
+- The workspace skeleton: every program answers `--version` and `--help`; `cargo xtask gate` and
+  `cargo xtask ui`; the report UI scaffold.
