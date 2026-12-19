@@ -1973,8 +1973,8 @@ Template:
 
 ## D-078 — Port forwards: public and local ports
 - Date: 2026-12-19
-- Status: Proposed (the names `public` and `local`, and listing the mapping once in the network
-  section: the owner, 2026-12-19)
+- Status: Accepted (the owner, 2026-12-19; they chose the names `public` and `local`, and listing
+  the mapping once in the network section)
 - Decision:
   1. **Configuration.** `[[network.forward]]` entries copy the router's port-forwarding table:
      `public` (the router's port), `local` (this machine's), and `protocol` (`tcp`, the default,
@@ -2017,3 +2017,4 @@ Template:
   check against the router. The owner chose `public` and `local` ("more descriptive … we can
   reapproach if this turns out to be too restrictive semantically") and a single listing in the
   network section.
+- The owner accepted it as written (2026-12-19).

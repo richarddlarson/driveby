@@ -213,7 +213,7 @@ the local gate's index test failed after 21:00 UTC: the corpus's twenty hours th
 open day, so no day had closed. The corpus now always starts before the last UTC midnight.
 
 Then, before R-020, the owner raised routers that forward a public port to a different local one
-(the internet's 22 to the sensor's 922). **Port forwards are done** (D-078, Proposed; the owner
+(the internet's 22 to the sensor's 922). **Port forwards are done** (D-078, accepted; the owner
 chose the names `public` and `local`, and one listing in the network section):
 - `[[network.forward]]` (`public`, `local`, `protocol`; ports or ranges), checked by `config
   check`;
@@ -228,7 +228,6 @@ chose the names `public` and `local`, and one listing in the network section):
 **Next:** Phase 3 (release), starting with R-020 (fuzzing in CI).
 
 Waiting on the owner:
-- D-078.
 - Caddy was never run here (the viewer's Caddyfile is checked only by a test of its policy), and
   SSH publishing was tested only up to its command line; both want a try on a real host.
 
