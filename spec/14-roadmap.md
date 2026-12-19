@@ -9,8 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 (second session; branch `session/2026-12-18-sensors`, five local commits, not
-pushed):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 (second session; PRs #5 and #6, both merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -26,12 +25,19 @@ musl C compiler for `ring` (CI installs `musl-tools`), and two parallel tests co
 same port (fixed). Not verified here: the seccomp lists on ARM64 (the first CI run tests them), the
 units under the system manager with `User=` and ambient capabilities (tested under the user
 manager without those), and Landlock ABI 5–6 (this kernel has 4).
-**Next:** the owner reviews D-053 to D-059 and the questions in the decision record; on their word,
-`ci-shipper` pushes the branch and opens its PR, whose first CI run checks ARM64 and the static
-builds. Then R-009 (all-ports mode and `driveby firewall`) or R-010 (the `driveby` command, whose
-`init` writes the TLS certificate).
-Waiting on the owner: the review of D-053 to D-059 and the record's questions; the go-ahead to
-push.
+Then, at the owner's word, `ci-shipper` pushed the branch as PR #5; CI passed on x86_64 and
+ARM64 (the ARM64 seccomp lists and the static-build tests included), and the owner merged it.
+Then the owner asked for **R-009, done** (D-060; PR #6, merged by `ci-shipper` once green): the
+catch-all port with `SO_ORIGINAL_DST`, `driveby firewall apply|remove|show` with two lock-out
+guards, and `driveby-firewall.service`, the boot unit and the refusal of hidden services being the
+owner's choices. CI now installs `nftables` and lifts Ubuntu's AppArmor restriction on user
+namespaces, so the capture, all-ports, and firewall namespace tests run there (confirmed on both
+architectures). Then the owner reviewed D-053 to D-060 and accepted all of them as written,
+keeping the 1 GiB and 4 MiB defaults, `ring`, and the dropped fragments.
+**Next:** R-010 (the `driveby` command: `init`, which also writes the TLS certificate, `config`,
+`status`, `dump`).
+Waiting on the owner: Q1 to Q7 and the earlier Proposed decisions (D-001 to D-052), when
+convenient.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
