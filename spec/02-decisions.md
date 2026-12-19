@@ -1660,7 +1660,7 @@ Template:
 
 ## D-074 — Report periods, the index, and scheduling as built (R-016)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **The owner's answers (2026-12-19).**
      - Run reports are written only by runs that saw something new, and deleted after 7 days
@@ -1750,3 +1750,4 @@ Template:
   complete means a report never changes once written. The catch-up limit keeps a run short. The
   manifest makes the index and the deletions exact without reading the reports back. Links are
   data DriveBy writes, checked twice, so a report can only lead to another report.
+- The owner accepted it as written (2026-12-19).

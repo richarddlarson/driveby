@@ -143,7 +143,7 @@ At the owner's word, `ci-shipper` merged PR #16 once CI was green; WebKit passed
 run there. Then the owner started R-016. They chose to keep run reports for 7 days, and an index
 built by the report's own UI.
 
-**R-016 is done** (D-074, Proposed):
+**R-016 is done** (D-074, accepted by the owner the same day):
 - `driveby run` writes:
   - a run report when something new arrived;
   - closed calendar periods, oldest first, at most 100 a run;
@@ -171,7 +171,6 @@ Found while building it:
 **Next:** R-017 (publishing and the viewer).
 
 Waiting on the owner:
-- D-074;
 - WebKit's browser tests need one system library on the development machine:
   `sudo apt-get install libavif16`. Until then the local gate runs Chromium and Firefox
   (`DRIVEBY_E2E_BROWSERS="chromium firefox"`), and CI runs all three.
@@ -306,7 +305,7 @@ moves there (newest first) and is replaced by the new one.
   with the browser tests, the safety test.
 
 ### R-016 — Report periods, the index, and scheduling
-- **Status:** Done (2026-12-19, D-074, Proposed); run reports kept 7 days and the index in the
+- **Status:** Done (2026-12-19, D-074, accepted); run reports kept 7 days and the index in the
   report's UI (the owner's choices). Spec 12 §2, §4; 13 §2. Run, calendar, rolling, and custom reports; the
   index; the timers; `driveby run`'s lock.
 
