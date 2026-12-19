@@ -91,6 +91,7 @@ Template:
 - [D-067](#d-067--32-bit-arm-not-until-someone-asks-q5) 32-bit ARM: not until someone asks (Q5)
 - [D-068](#d-068--no-apt-repository-yet-q6) No apt repository yet (Q6)
 - [D-069](#d-069--a-project-website-later-with-the-demo-report-q7) A project website later, with the demo report (Q7)
+- [D-070](#d-070--parsers-and-protocol-identification-as-built-r-012) Parsers and protocol identification as built (R-012)
 <!-- index:end -->
 
 ---
@@ -1124,3 +1125,60 @@ Template:
 - Decision: A GitHub Pages site is built once reports exist, showing the demo report from synthetic
   traffic (R-032). Until then the README is the project's page.
 - Why: The demo report is the site's reason to exist; without it the README says everything.
+
+## D-070 — Parsers and protocol identification as built (R-012)
+- Date: 2026-12-19
+- Status: Accepted (the owner, 2026-12-19)
+- Decision:
+  1. **Dependencies.** `etherparse` 0.21 (MIT OR Apache-2.0; default features off, `std` on;
+     brings `arrayvec`, MIT OR Apache-2.0) reads packet headers, leniently, so a packet cut at
+     `snaplen` still gives its headers. `md-5` 0.11 (RustCrypto, MIT OR Apache-2.0, sharing
+     `digest` with `sha2`) computes HASSH, which is defined as an MD5. `pcap-parser` is **not**
+     used: DriveBy reads the three pcapng block types the capture writes with its own reader
+     (about 300 lines, fuzzed), where `pcap-parser` would bring `nom` and two more crates.
+  2. **`driveby-parse`** holds every parser of traffic bytes, each a pure function with fixed
+     limits (no `unwrap`, no indexing, no unchecked arithmetic in the crate), a property test,
+     and a fuzz target: `ident` (identifiers for 35 protocols, from the first bytes, never the port;
+     `expected` gives a port's usual protocol), `http` (request heads: at most 64 KiB and 128
+     headers; Basic credentials; cookie names only; a header-order fingerprint, the first 12 hex
+     digits of the SHA-256 of the lower-case names joined by commas, DriveBy's own, not FoxIO's
+     JA4H), `tls` (the `ClientHello`, joined across records up to 64 KiB, and JA4 for TLS over
+     TCP), `ssh` (the identification line and `SSH_MSG_KEXINIT`, and HASSH), `pcapng`, `packet`
+     (headers, TCP options in order, and scanner tells), and `extract` (URLs, IPv4 addresses,
+     shell commands, and markers, searched as sent and percent-decoded; at most 256 KiB, 32 items
+     of each kind, 512 bytes each; `defang` writes `hxxp[://]host[.]name`).
+  3. **Checked against published vectors:** JA4 against FoxIO's worked example (with GREASE
+     added) and its signature-less example; HASSH against Salesforce's Cyberduck example.
+  4. **Summaries** gain the dimensions `protocol` (also a series: `http`, `tls`, `tls/http`,
+     `unknown`, `none`), `unexpected` (a port's usual protocol differing from the one spoken:
+     `tcp/22 http`), `ja4`, `sni` (also from hellos the listener didn't end), `http_method`,
+     `http_path`, `http_host`, `http_headers`, `user_agent`, `username`, `password`, `credential`,
+     `ssh_client`, `hassh`, `url` (defanged), and from packets `syn_fingerprint` (initial TTL,
+     window, and option layout: `64:65535:mss,sok,ts,nop,ws`, the input of a later OS guess),
+     `scanner_tell` (`zmap`: IP id 54321; `masscan`: IP id equal to the low 16 bits of
+     destination address XOR destination port XOR sequence number; `no-tcp-options`), and
+     `scan_port`. `totals.syn_only_scans` counts the TCP flows (source, source port, destination
+     port) of a segment whose source sent a SYN and nothing after it but resets, following at
+     most 200,000 flows per segment. `meta.read` gains `packets` and `bad_packet_files`. The
+     format stays 1: fields were added, none changed meaning.
+  5. **Capture files are read as pcapng** by the summary step. Before, they were read as JSON
+     Lines and counted as invalid lines.
+  6. **`dump --decode`** adds, under each connection and datagram, what the parsers found
+     (protocol, JA4 and SNI, the HTTP request line and fields, Basic credentials, the SSH
+     identification and HASSH, URLs defanged, commands, addresses, markers), every string escaped;
+     with `--json`, a `decoded` object. Capture files are shown one packet per line (or as JSON
+     with their headers and tells). `--filter` waits for the rule conditions (R-014), whose syntax
+     it will share.
+  7. **Left for later:** the OS guess from p0f-style signatures and user-agent families (data
+     sets, R-013), fuzzy payload hashes and joining packets to connections (R-014), and JA4 for
+     QUIC and DTLS (the listener speaks neither).
+- Why: Spec 11 §2–5 and the roadmap's R-012. A hand-written pcapng reader for three block types
+  is smaller than the dependency tree it replaces and is fuzzed like every other parser; packet
+  headers, with IPv6 extension headers and VLAN tags, are where a maintained library earns its
+  place. URLs are stored defanged so no summary, rollup, or report ever holds a live link from
+  traffic. Building it found two parser bugs before they shipped (a URL in a query made the
+  target look absolute; a greeting starting `hello` looked like Redis), a gap in R-011 (point 5),
+  and, from the fuzzer's slow rate on `parse_extract`, a quadratic URL search: 270 KB of one
+  repeated URL took 33 seconds, so a sender could have slowed every run. The search now scans once
+  per scheme and examines at most 4,096 candidates of each kind (11 ms for the same payload), with
+  a test that keeps it so.

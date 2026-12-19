@@ -15,6 +15,7 @@ workspace = true
 base64.workspace = true
 clap = { version = "4", features = ["derive", "string"] }
 driveby-config.workspace = true
+driveby-parse.workspace = true
 driveby-record.workspace = true
 jiff.workspace = true
 rcgen.workspace = true

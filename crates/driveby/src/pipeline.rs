@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use driveby_config::{Config, escape};
 use driveby_record::time::UtcMinute;
-use driveby_record::{FileState, Micros, Segment, SegmentReader, SensorId, now_micros};
+use driveby_record::{FileState, Micros, Segment, SegmentReader, SensorId, Source, now_micros};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
@@ -269,15 +269,34 @@ fn read_into(
             return Err(format!("{}: {e}", escape(&name)));
         }
     };
-    let mut reader = SegmentReader::new(&mut input);
-    for event in reader.by_ref().filter_map(Result::ok) {
-        if segment.contains(Builder::time_of(&event)) {
-            builder.add(&event);
+    if file.name.source == Source::Capture {
+        let mut reader = driveby_parse::pcapng::Reader::new(&mut input);
+        while let Some(item) = reader.next_packet() {
+            match item {
+                Ok(packet) => {
+                    builder.meta().read.packets += 1;
+                    if segment.contains(packet.micros) {
+                        builder.add_packet(&packet);
+                    }
+                }
+                Err(driveby_parse::pcapng::ReadError::Io(e)) => {
+                    return Err(format!("{}: {e}", escape(&name)));
+                }
+                Err(driveby_parse::pcapng::ReadError::Format(_)) => {
+                    builder.meta().read.bad_packet_files += 1;
+                }
+            }
         }
+    } else {
+        let mut reader = SegmentReader::new(&mut input);
+        for event in reader.by_ref().filter_map(Result::ok) {
+            if segment.contains(Builder::time_of(&event)) {
+                builder.add(&event);
+            }
+        }
+        let counts = reader.counts();
+        builder.meta().read.add_counts(&counts);
     }
-    let counts = reader.counts();
-    builder.meta().read.add_counts(&counts);
-    drop(reader);
     if file.name.segment != segment {
         return Ok(None);
     }

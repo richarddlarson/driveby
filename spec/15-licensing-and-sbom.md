@@ -48,8 +48,9 @@ it requires; the reports show the attributions for the feeds they used (spec 12 
 | Keyed APIs (GreyNoise, AbuseIPDB, Shodan InternetDB) | each service's terms; most free tiers are non-commercial | per terms |
 
 The JA4 and HASSH **methods** are implemented by DriveBy's own code from their published
-specifications (BSD-3-Clause). Only JA4 (TLS client) is used; the other JA4+ methods are under the
-FoxIO License, which is not permissive, and are not implemented.
+specifications (BSD-3-Clause), and checked against their published examples (D-070). Only JA4 (TLS
+client) is used; the other JA4+ methods, JA4H included, are under the FoxIO License, which is not
+permissive, and are not implemented: DriveBy's HTTP header-order fingerprint is its own.
 
 **The owner's responsibility.** Some free terms are non-commercial (for example Shodan InternetDB,
 and the free tiers of several APIs). DriveBy shows each source's terms in `driveby feeds list` and

@@ -1,7 +1,8 @@
 //! Summaries and rollups (spec 09 §6, D-019, D-062): everything a report needs about a period,
 //! as mergeable counters. A summary covers one segment; a rollup merges summaries into an hour, a
-//! day, or a month, with the same format. Dimensions that need the parsers, feeds, or rules
-//! (R-012 to R-014) join as those are built; `format` changes when the meaning of a field does.
+//! day, or a month, with the same format. The parsers (R-012, D-070) add the protocol and its
+//! fields; dimensions that need the feeds or rules (R-013, R-014) join as those are built; `format`
+//! changes when the meaning of a field does.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
@@ -15,8 +16,8 @@ use driveby_record::{Event, Micros, ReadCounts};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use crate::rawdir;
 use crate::sketch::{self, Hll, Series, Table};
+use crate::{analyze, rawdir};
 
 /// The summary format.
 pub const FORMAT: u32 = 1;
@@ -36,6 +37,8 @@ pub const SAMPLES: usize = 20;
 pub const SAMPLE_BYTES: usize = 16 << 10;
 /// The category of every record until the rule pack classifies them (R-014).
 pub const UNCLASSIFIED: &str = "unclassified";
+/// TCP flows followed per segment to find SYN-only scans; more are counted, not followed.
+pub const MAX_FLOWS: usize = 200_000;
 
 /// What a summary covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +126,12 @@ pub struct ReadTally {
     pub torn: u64,
     /// Files that couldn't be read at all.
     pub unreadable_files: u64,
+    /// Packets read from capture files.
+    #[serde(default)]
+    pub packets: u64,
+    /// Capture files that ended in a format error (their packets before it were read).
+    #[serde(default)]
+    pub bad_packet_files: u64,
 }
 
 impl ReadTally {
@@ -142,6 +151,8 @@ impl ReadTally {
         self.invalid += o.invalid;
         self.torn += o.torn;
         self.unreadable_files += o.unreadable_files;
+        self.packets += o.packets;
+        self.bad_packet_files += o.bad_packet_files;
     }
 }
 
@@ -389,10 +400,20 @@ fn choose_samples(samples: &mut Vec<Sample>) {
     samples.truncate(SAMPLES);
 }
 
-/// Builds a summary from events.
+/// A TCP flow seen in the packets: was there a SYN, and did the source send anything after it?
+#[derive(Clone, Copy)]
+struct Flow {
+    at: Micros,
+    syn: bool,
+    more: bool,
+}
+
+/// Builds a summary from events and packets.
 pub struct Builder {
     summary: Summary,
     sources: HashMap<IpAddr, SourceRow>,
+    flows: HashMap<(IpAddr, u16, u16), Flow>,
+    flows_unfollowed: u64,
 }
 
 impl Builder {
@@ -400,7 +421,7 @@ impl Builder {
     pub fn new(meta: Meta, step: Micros) -> Builder {
         let steps =
             usize::try_from(meta.end.saturating_sub(meta.start).div_ceil(step.max(1))).unwrap_or(0);
-        let series = ["transport", "port"]
+        let series = ["transport", "port", "protocol"]
             .into_iter()
             .map(|name| (name.to_owned(), Series::new(meta.start, step, steps)))
             .collect();
@@ -424,6 +445,8 @@ impl Builder {
                 health: Health::default(),
             },
             sources: HashMap::new(),
+            flows: HashMap::new(),
+            flows_unfollowed: 0,
         }
     }
 
@@ -487,6 +510,66 @@ impl Builder {
         *row.ports.entry(port.to_owned()).or_default() += 1;
     }
 
+    /// Counts what the parsers found in a record.
+    fn analysis(&mut self, a: analyze::Analysis, at: Micros, len: u64, source: u64) {
+        self.dimension("protocol", &a.protocol, at, len, source);
+        if let Some(s) = self.summary.series.get_mut("protocol") {
+            s.add(&a.protocol, at, 1);
+        }
+        for (dimension, key) in a.keys {
+            self.dimension(dimension, &key, at, len, source);
+        }
+    }
+
+    /// Counts one captured packet (the caller keeps only those in the period): SYN fingerprints
+    /// and scanner tells, and the flows that find SYN-only scans.
+    pub fn add_packet(&mut self, packet: &driveby_parse::pcapng::Packet) {
+        use driveby_parse::packet::{self, Frame, Transport};
+        let Ok(Frame::Ip(h)) = packet::parse(packet.link_type, &packet.data) else {
+            return;
+        };
+        let Transport::Tcp(tcp) = &h.transport else {
+            return;
+        };
+        let at = packet.micros;
+        let source = sketch::address_hash(h.src);
+        let src = h.src.to_canonical();
+        if tcp.syn && !tcp.ack {
+            // The initial TTL is the next power of two at or above what arrived (32, 64, 128, 255).
+            let initial = match h.ttl {
+                0..=32 => 32,
+                33..=64 => 64,
+                65..=128 => 128,
+                _ => 255,
+            };
+            let fingerprint = format!("{initial}:{}:{}", tcp.window, tcp.layout());
+            self.dimension("syn_fingerprint", &fingerprint, at, 0, source);
+            for tell in packet::tells(&h) {
+                self.dimension("scanner_tell", tell, at, 0, source);
+            }
+        }
+        let key = (src, tcp.sport, tcp.dport);
+        let syn = tcp.syn && !tcp.ack;
+        if let Some(flow) = self.flows.get_mut(&key) {
+            if syn {
+                flow.syn = true;
+            } else if !tcp.rst {
+                flow.more = true;
+            }
+        } else if self.flows.len() < MAX_FLOWS {
+            self.flows.insert(
+                key,
+                Flow {
+                    at,
+                    syn,
+                    more: !syn && !tcp.rst,
+                },
+            );
+        } else {
+            self.flows_unfollowed += 1;
+        }
+    }
+
     fn sample(&mut self, rank: u64, source: IpAddr, event: &Event) {
         let mut event = event.clone();
         let mut cut = false;
@@ -527,10 +610,11 @@ impl Builder {
                 self.summary.totals.connections += 1;
                 let port = format!("tcp/{}", c.orig_dport.unwrap_or(c.dport));
                 self.traffic(c.src, &port, "tcp", at, &c.rx.0, c.rx_len);
+                let source = sketch::address_hash(c.src);
                 if let Some(sni) = c.tls.as_ref().and_then(|t| t.sni.as_deref()) {
-                    let source = sketch::address_hash(c.src);
                     self.dimension("sni", sni, at, c.rx_len, source);
                 }
+                self.analysis(analyze::conn(c), at, c.rx_len, source);
                 let r = rank(&[&c.id.0]);
                 self.sample(r, c.src, event);
             }
@@ -538,6 +622,7 @@ impl Builder {
                 self.summary.totals.datagrams += 1;
                 let port = format!("udp/{}", d.dport);
                 self.traffic(d.src, &port, "udp", at, &d.data.0, d.len);
+                self.analysis(analyze::dgram(d), at, d.len, sketch::address_hash(d.src));
                 let src = d.src.to_canonical().to_string();
                 let r = rank(&[
                     &d.ts.to_be_bytes(),
@@ -570,6 +655,19 @@ impl Builder {
 
     /// The finished summary.
     pub fn finish(mut self, now: Micros) -> Summary {
+        let followed = !self.flows.is_empty() || self.flows_unfollowed > 0;
+        let flows = std::mem::take(&mut self.flows);
+        let mut scans = 0u64;
+        for ((src, _, dport), flow) in flows {
+            if flow.syn && !flow.more {
+                scans += 1;
+                let source = sketch::address_hash(src);
+                self.dimension("scan_port", &format!("tcp/{dport}"), flow.at, 0, source);
+            }
+        }
+        if followed {
+            self.summary.totals.syn_only_scans = Some(scans);
+        }
         let mut sources: Vec<SourceRow> = self.sources.into_values().collect();
         for row in &mut sources {
             row.bound_ports();
@@ -783,6 +881,78 @@ pub(crate) mod tests {
             b.add(e);
         }
         b.finish(start + 10 * MIN)
+    }
+
+    /// A raw-IP IPv4 TCP packet with `flags` (0x02 SYN, 0x10 ACK, 0x04 RST).
+    fn tcp_packet(
+        src: [u8; 4],
+        sport: u16,
+        dport: u16,
+        flags: u8,
+        ip_id: u16,
+        at: Micros,
+    ) -> driveby_parse::pcapng::Packet {
+        let mut ip = vec![0x45, 0, 0, 40];
+        ip.extend_from_slice(&ip_id.to_be_bytes());
+        ip.extend_from_slice(&[0, 0, 50, 6, 0, 0]);
+        ip.extend_from_slice(&src);
+        ip.extend_from_slice(&[198, 51, 100, 2]);
+        ip.extend_from_slice(&sport.to_be_bytes());
+        ip.extend_from_slice(&dport.to_be_bytes());
+        ip.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 0, 0x50, flags, 0x04, 0x00, 0, 0, 0, 0]);
+        driveby_parse::pcapng::Packet {
+            link_type: driveby_parse::packet::LINK_RAW,
+            micros: at,
+            data: ip,
+            original_len: 40,
+        }
+    }
+
+    #[test]
+    fn packets_give_scans_tells_and_fingerprints() {
+        let mut b = Builder::new(meta(Kind::Segment, T0, T0 + 5 * MIN), MIN);
+        // A SYN-only scan of two ports by one source (zmap's IP id), and a SYN that got an ACK.
+        b.add_packet(&tcp_packet([203, 0, 113, 9], 50000, 23, 0x02, 54321, T0));
+        b.add_packet(&tcp_packet(
+            [203, 0, 113, 9],
+            50000,
+            2323,
+            0x02,
+            54321,
+            T0 + 1,
+        ));
+        b.add_packet(&tcp_packet([203, 0, 113, 9], 50000, 2323, 0x04, 0, T0 + 2));
+        b.add_packet(&tcp_packet([192, 0, 2, 1], 41000, 22, 0x02, 7, T0 + 3));
+        b.add_packet(&tcp_packet([192, 0, 2, 1], 41000, 22, 0x10, 8, T0 + 4));
+        // Not a packet DriveBy can read: ignored.
+        b.add_packet(&driveby_parse::pcapng::Packet {
+            link_type: 1,
+            micros: T0,
+            data: vec![1, 2, 3],
+            original_len: 3,
+        });
+        let s = b.finish(T0 + 10 * MIN);
+        assert_eq!(s.totals.syn_only_scans, Some(2));
+        let scans = &s.dimensions["scan_port"];
+        assert_eq!(scans.get("tcp/23").map(|r| r.count), Some(1));
+        assert_eq!(scans.get("tcp/2323").map(|r| r.count), Some(1));
+        assert_eq!(scans.get("tcp/22").map(|r| r.count), None);
+        assert_eq!(
+            s.dimensions["scanner_tell"].get("zmap").map(|r| r.count),
+            Some(2)
+        );
+        assert_eq!(
+            s.dimensions["syn_fingerprint"]
+                .get("64:1024:")
+                .map(|r| r.count),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn without_packets_there_is_no_scan_count() {
+        let b = Builder::new(meta(Kind::Segment, T0, T0 + 5 * MIN), MIN);
+        assert_eq!(b.finish(T0).totals.syn_only_scans, None);
     }
 
     #[test]

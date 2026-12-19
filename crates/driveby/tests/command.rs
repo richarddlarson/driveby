@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use driveby_record::event::{Bytes, Close, Conn, ConnId, ListenStats, Mode, Stats, Tls};
-use driveby_record::{Event, JsonlWriter, SegmentLength, Source, now_micros};
+use driveby_record::{Event, JsonlWriter, SegmentFiles, SegmentLength, Source, now_micros};
 
 fn temp(test: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("driveby-command-{test}-{}", std::process::id()));
@@ -91,6 +91,64 @@ fn record(dir: &Path) {
     writer.flush().unwrap();
 }
 
+/// The start of a capture file: a section and one raw-IP interface, microsecond timestamps.
+fn pcapng_header() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut shb = 0x1A2B_3C4Du32.to_le_bytes().to_vec();
+    shb.extend_from_slice(&[1, 0, 0, 0]);
+    shb.extend_from_slice(&u64::MAX.to_le_bytes());
+    shb.extend_from_slice(&[0, 0, 0, 0]);
+    block(&mut out, 0x0A0D_0D0A, &shb);
+    let mut idb = 101u16.to_le_bytes().to_vec();
+    idb.extend_from_slice(&[0, 0]);
+    idb.extend_from_slice(&256u32.to_le_bytes());
+    idb.extend_from_slice(&[9, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+    block(&mut out, 1, &idb);
+    out
+}
+
+fn block(out: &mut Vec<u8>, kind: u32, body: &[u8]) {
+    let total = u32::try_from(body.len() + 12).unwrap();
+    out.extend_from_slice(&kind.to_le_bytes());
+    out.extend_from_slice(&total.to_le_bytes());
+    out.extend_from_slice(body);
+    out.extend_from_slice(&total.to_le_bytes());
+}
+
+/// An Enhanced Packet Block with a SYN from 203.0.113.9 to `dport`, with `ZMap`'s IP id.
+fn syn_block(at: u64, dport: u16) -> Vec<u8> {
+    let mut ip = vec![
+        0x45, 0, 0, 40, 0xd4, 0x31, 0, 0, 50, 6, 0, 0, 203, 0, 113, 9, 198, 51, 100, 2,
+    ];
+    ip.extend_from_slice(&51000u16.to_be_bytes());
+    ip.extend_from_slice(&dport.to_be_bytes());
+    ip.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 0, 0x50, 0x02, 0x04, 0x00, 0, 0, 0, 0]);
+    let mut epb = 0u32.to_le_bytes().to_vec();
+    epb.extend_from_slice(&u32::try_from(at >> 32).unwrap().to_le_bytes());
+    epb.extend_from_slice(&u32::try_from(at & 0xffff_ffff).unwrap().to_le_bytes());
+    epb.extend_from_slice(&40u32.to_le_bytes());
+    epb.extend_from_slice(&40u32.to_le_bytes());
+    epb.extend(ip);
+    let mut out = Vec::new();
+    block(&mut out, 6, &epb);
+    out
+}
+
+/// Capture files with one SYN at each of `times`.
+fn record_packets(dir: &Path, times: &[u64]) {
+    use std::io::Write as _;
+    let sensor = dir.join("data/raw/test1");
+    std::fs::create_dir_all(&sensor).unwrap();
+    let mut files = SegmentFiles::new(sensor, Source::Capture, SegmentLength::M5);
+    files.set_header(pcapng_header());
+    for (i, &at) in times.iter().enumerate() {
+        let (file, _) = files.file_for(at).unwrap();
+        file.write_all(&syn_block(at, 23 + u16::try_from(i).unwrap()))
+            .unwrap();
+    }
+    files.close().unwrap();
+}
+
 /// Valid UTF-8 with no control characters but line ends and no bidirectional overrides.
 fn assert_safe(bytes: &[u8]) {
     let text = std::str::from_utf8(bytes).unwrap();
@@ -152,6 +210,52 @@ fn records_are_shown_safely() {
     let bad = driveby(&config, &["dump", "--last", "\u{1b}[31m"]);
     assert_eq!(bad.status.code(), Some(2));
     assert_safe(&bad.stderr);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn records_and_packets_are_decoded() {
+    let dir = temp("decode");
+    let config = write_config(&dir, &dir);
+    record(&dir);
+    record_packets(&dir, &[now_micros() - 1_000_000]);
+
+    let plain = driveby(&config, &["dump"]);
+    let stderr = String::from_utf8(plain.stderr).unwrap();
+    assert!(
+        stderr.contains("1 packet capture files not shown"),
+        "{stderr}"
+    );
+
+    let text = driveby(&config, &["dump", "--decode"]);
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    assert!(text.status.success(), "{stderr}");
+    assert_safe(&text.stdout);
+    let shown = String::from_utf8(text.stdout).unwrap();
+    assert!(shown.contains("protocol tls/http"), "{shown}");
+    assert!(shown.contains("http GET /\\u{1b}[2J"), "{shown}");
+    assert!(
+        shown.contains("packet tcp  203.0.113.9:51000 -> 198.51.100.2:23 [S] win 1024"),
+        "{shown}"
+    );
+    assert!(shown.contains("tells zmap,no-tcp-options"), "{shown}");
+    assert!(stderr.contains("3 events from 2 files"), "{stderr}");
+
+    let json = driveby(&config, &["dump", "--decode", "--json"]);
+    assert!(json.status.success());
+    assert!(json.stdout.is_ascii());
+    let lines: Vec<serde_json::Value> = String::from_utf8(json.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let conn = lines.iter().find(|l| l["t"] == "conn").unwrap();
+    assert_eq!(conn["decoded"]["protocol"], "tls/http");
+    assert_eq!(conn["decoded"]["http"]["method"], "GET");
+    let packet = lines.iter().find(|l| l.get("packet").is_some()).unwrap();
+    assert_eq!(packet["sensor"], "test1");
+    assert_eq!(packet["packet"]["headers"]["ip"]["ttl"], 50);
+    assert_eq!(packet["packet"]["tells"][0], "zmap");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -262,6 +366,9 @@ fn a_run_seals_and_summarizes() {
     let dir = temp("run");
     let config = write_config(&dir, &dir);
     let recorded = record_past(&dir);
+    let three_hours_ago = now_micros() - 3 * 3_600_000_000;
+    let syns: Vec<u64> = (0..10).map(|i| three_hours_ago + i * 60_000_000).collect();
+    record_packets(&dir, &syns);
 
     let run = driveby(&config, &["run"]);
     let stderr = String::from_utf8_lossy(&run.stderr);
@@ -282,6 +389,16 @@ fn a_run_seals_and_summarizes() {
         !files_named(&dir.join("data/rollup"), ".json.zst").is_empty(),
         "an hour rollup"
     );
+    // The packets were read: every SYN is a SYN-only scan in its segment's summary.
+    let scans: u64 = files_named(&dir.join("data/summary"), ".summary.json.zst")
+        .iter()
+        .map(|path| {
+            let bytes = zstd::decode_all(std::fs::File::open(path).unwrap()).unwrap();
+            let summary: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            summary["totals"]["syn_only_scans"].as_u64().unwrap_or(0)
+        })
+        .sum();
+    assert_eq!(scans, syns.len() as u64);
 
     // dump reads the sealed files.
     let dump = driveby(&config, &["dump", "--json", "--last", "4h"]);
@@ -293,7 +410,12 @@ fn a_run_seals_and_summarizes() {
 
     let status = driveby(&config, &["status", "--json"]);
     let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-    assert_eq!(status["last_run"]["sealed"], sealed.len());
+    let sealed_packets = files_named(&dir.join("data/raw"), ".pcapng.zst");
+    assert_ne!(sealed_packets.len(), 0, "the capture files were sealed");
+    assert_eq!(
+        status["last_run"]["sealed"],
+        sealed.len() + sealed_packets.len()
+    );
 
     // A second run at once has nothing to do; a sealed file changed afterwards is reported.
     let again = driveby(&config, &["run"]);

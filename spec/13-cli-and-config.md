@@ -62,8 +62,10 @@ existing folder. `config check` adds this machine's checks to loading: the accou
 and the key's mode and owner, the capture's interfaces, and the time zone. `status` shows, per
 sensor and source, whether it is recording, the last minute's counters, disk use, and warnings.
 `dump` shows the last 15 minutes by default: one line per event in the report time zone, then the
-first 512 payload bytes, escaped; `--json` shows everything, ASCII only. Packet captures
-(`--decode`, R-012) are counted and named, not shown yet; `--filter` comes with the parsers.
+first 512 payload bytes, escaped; `--json` shows everything, ASCII only. `--decode` (R-012, D-070)
+adds what the parsers found under each connection and datagram (with `--json`, a `decoded` object)
+and shows packet captures one packet per line; without it they are only counted. `--filter` comes
+with the rule conditions (R-014).
 
 **As built (R-011, D-062).** `driveby run` takes the lock, seals, summarizes, and rolls up; it says
 what it did, writes `state/last-run.json` for `status`, and exits with 1 if a file couldn't be

@@ -26,7 +26,9 @@ identifier, payload extraction, the configuration file, each feed format, and th
 Every target also asserts the parser's limits (no allocation beyond a fixed multiple of the input).
 CI runs each target briefly on pull requests and longer nightly; crashes become regression fixtures.
 `fuzz/` is a standalone `cargo-fuzz` crate (D-055): `cargo +nightly fuzz run <target>`. Targets so
-far: `record_reader`, `config`, `segment_name` (R-004).
+far: `record_reader`, `config`, `segment_name` (R-004); `parse_ident`, `parse_http`, `parse_tls`,
+`parse_ssh`, `parse_pcapng`, `parse_packet`, `parse_extract` (R-012), each also covered by a
+`proptest` property in its module so `cargo test` exercises it on stable.
 
 ## 4. Integration tests (`tests/`)
 - **The sensors for real:** start `driveby-listen` (and, where the runner allows `CAP_NET_RAW`,

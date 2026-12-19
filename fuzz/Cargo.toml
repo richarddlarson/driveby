@@ -16,6 +16,7 @@ libfuzzer-sys = "0.4"
 serde_json = "1"
 driveby-config = { path = "../crates/config" }
 driveby-record = { path = "../crates/record" }
+driveby-parse = { path = "../crates/parse" }
 
 [[bin]]
 name = "record_reader"
@@ -34,6 +35,55 @@ bench = false
 [[bin]]
 name = "segment_name"
 path = "fuzz_targets/segment_name.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_ident"
+path = "fuzz_targets/parse_ident.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_http"
+path = "fuzz_targets/parse_http.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_tls"
+path = "fuzz_targets/parse_tls.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_ssh"
+path = "fuzz_targets/parse_ssh.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_pcapng"
+path = "fuzz_targets/parse_pcapng.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_packet"
+path = "fuzz_targets/parse_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_extract"
+path = "fuzz_targets/parse_extract.rs"
 test = false
 doc = false
 bench = false

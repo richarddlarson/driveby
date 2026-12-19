@@ -9,7 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 to 19 (second session; PRs #5 to #9 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 to 19 (second session; PRs #5 to #11 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -48,13 +48,21 @@ Then, at the owner's word, PR #9 was merged by `ci-shipper` once green (the stat
 compiled libzstd on both architectures). On 2026-12-19 the owner reviewed D-061 and D-062 and
 accepted both, keeping a size `soft_limit` measuring DriveBy's own data, precision 10 for each
 row's distinct-source count, and tamper checks as sealed files are read (no re-check command).
-**Next:** R-012 (parsers and protocol identification).
 On 2026-12-19 the owner accepted every earlier Proposed decision (D-001 to D-052) and answered
 Q1 to Q7 (D-063 to D-069): reverse DNS opt-in through a public resolver as claimed names; sharing
 opt-in, later (R-035); SSH and Telnet emulators first with failing logins and an optional fake
 shell; published reports configurable, truncating addresses and hiding credentials by default; no
 armv7, apt repository, or website yet (the site comes with the demo report). `[lookups] ptr` and
 `[publish] source_addresses`, `credentials`, and `payloads` were added to the configuration.
+Then, at the owner's word, PRs #10 and #11 were merged by `ci-shipper` once green, and **R-012 is
+done** (D-070, accepted by the owner the same day): `driveby-parse` with its identifiers, parsers, JA4 and HASSH (both
+matching their published examples), seven fuzz targets, the summaries' new dimensions, and `dump
+--decode`. Found while building it: the summary step read capture files as JSON Lines (they are
+now read as pcapng), two identifier and parser bugs caught by the tests before they shipped, and
+a quadratic URL search (33 seconds for 270 KB of repeated URLs; now 11 ms), found because its
+fuzzer ran slowly.
+**Next:** R-013 (feeds and offline enrichment), which is the first work that downloads data: its
+sources and their terms are the owner's to confirm.
 Waiting on the owner: nothing.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
@@ -163,9 +171,12 @@ moves there (newest first) and is replaced by the new one.
   detection as sealed files are read.
 
 ### R-012 — Parsers and protocol identification
-- **Status:** Planned. Spec 11 §2–5. HTTP, TLS and JA4, SSH and HASSH, pcapng and packet headers, the
-  identifiers, payload extraction; a fuzz target each; JA4 and HASSH checked against the reference
-  implementations' published test vectors.
+- **Status:** Done (D-070). Spec 11 §2–5. HTTP, TLS and JA4, SSH and HASSH, pcapng and
+  packet headers, identifiers for 35 protocols, payload extraction; a fuzz target and a property
+  test each; JA4 and HASSH match their authors' published examples. Summaries gained the parsed
+  dimensions, SYN-only scans, and scanner tells; `dump --decode` works. Left for later: the OS
+  guess and user-agent families (R-013), fuzzy hashes and the packet-to-connection join (R-014),
+  `dump --filter` (R-014).
 
 ### R-013 — Feeds and offline enrichment
 - **Status:** Planned. Spec 10 §2, §5. The feed catalog, `egress`, MMDB and range lookups, the

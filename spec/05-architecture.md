@@ -156,8 +156,9 @@ the exact list is enforced by review and `cargo deny`.
 | `ipnet` | address ranges | MIT / Apache-2.0 |
 | `regex`, `aho-corasick` | rule matching in linear time (no backtracking) | MIT / Apache-2.0 |
 | `ureq` (rustls) | downloading feeds, keyed APIs (through `egress`) | MIT / Apache-2.0 |
-| `sha2` | file hashes, JA4 and HASSH parts | MIT / Apache-2.0 |
-| `pcap-parser`, `etherparse` | pcapng blocks and packet headers | MIT / Apache-2.0 |
+| `sha2` | file hashes, JA4, the HTTP header-order fingerprint | MIT / Apache-2.0 |
+| `md-5` | HASSH, which is an MD5 (D-070) | MIT / Apache-2.0 |
+| `etherparse` (no default features, `std`) | packet headers, read leniently (D-070); pcapng blocks are read by DriveBy's own code | MIT / Apache-2.0 |
 | `rcgen` (`ring`, `pem`) | the self-signed certificate written by `driveby init` (also the listener's tests) | MIT / Apache-2.0 |
 
 Connection ids come from the kernel's `getrandom` through `rustix`, so the sensors don't use
