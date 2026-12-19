@@ -1757,7 +1757,7 @@ Template:
 
 ## D-075 — Publishing and the viewer as built (R-017)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **The owner asked for R-017 to R-019 to be finished while away** (2026-12-19), with a report
      of the decisions made, to change afterwards if needed. Nothing here was asked of the owner
@@ -1844,10 +1844,11 @@ Template:
   when the settings change is the only way to be sure no copy shows what the settings now hide.
   System `rsync`, `ssh`, and `git` are what owners already trust for this; S3 signing is a page
   of code checked against published examples, which is less than a new dependency.
+- The owner accepted it as written (2026-12-19).
 
 ## D-076 — Retention, the disk budget, and reprocessing as built (R-018)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **Made while the owner was away** (as D-075 point 1): every point is open to change.
   2. **Only raw data is ever deleted, an hour folder at a time,** and only an hour that is
@@ -1901,10 +1902,11 @@ Template:
   that isn't ready, keeps what is left a contiguous recent span. The one-day floor trades a little
   disk for not destroying data in the case where destroying it can't help. Keeping the old novelty
   is the only way reprocessing can't invent "new" findings in the past.
+- The owner accepted it as written (2026-12-19).
 
 ## D-077 — Network context and the LAN as built (R-019)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **Made while the owner was away** (as D-075 point 1): every point is open to change.
   2. **Summaries count what the context needs**, when they are made (like enrichment, they record
@@ -1966,3 +1968,4 @@ Template:
   every report period get the LAN view at no extra cost, and the section reads only what the
   summary kept. A LAN's layout is the owner's private business, hence what published copies leave
   out.
+- The owner accepted it as written (2026-12-19).
