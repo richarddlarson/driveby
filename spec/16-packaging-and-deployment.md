@@ -69,10 +69,12 @@ limits on machines with less than 2 GiB of memory (spec 19 §2).
 
 ## 5. Workflows
 In `.github/workflows/`, every action pinned to a commit SHA:
-- `ci.yml`: format and policy (`cargo fmt`, `cargo deny`, the UI's lint, type check, license check,
-  and the committed-bundle comparison); tests on Linux x86_64 and ARM64 runners (unit, integration,
-  sandbox, and report-safety tests); the musl release build; `systemd-analyze security` on the units.
-  The job names become the required checks of spec 04.
+- `ci.yml` (D-052): `Check (format, policy, UI)` (`cargo fmt`, `cargo deny`, and `cargo xtask ui
+  --check`: the UI's types, lint, tests, license check, and committed-bundle comparison), and
+  `Test (Linux x86_64)` and `Test (Linux ARM64)` (clippy, tests, the release build, the static musl
+  build, and a smoke test of the static binaries; the integration, sandbox, and report-safety tests
+  join as they are written). `systemd-analyze security` on the units joins with R-007. The job names
+  are the required checks of spec 04.
 - `codeql.yml`, `scorecard.yml`, `fuzz.yml` (ClusterFuzzLite, R-020).
 - `release.yml`: on a `v*` tag, build every artifact of §1, attest, and create a draft release whose
   notes are the CHANGELOG's section (as tmdu's D-082). The owner publishes it.

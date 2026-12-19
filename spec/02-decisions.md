@@ -73,6 +73,7 @@ Template:
 - [D-049](#d-049--how-the-report-ui-is-built) How the report UI is built
 - [D-050](#d-050--cargo-xtask-gate-and-cargo-xtask-ui) `cargo xtask gate` and `cargo xtask ui`
 - [D-051](#d-051--nodejs-on-the-owners-machine) Node.js on the owner's machine
+- [D-052](#d-052--continuous-integration-on-linux-x86_64-and-arm64) Continuous integration on Linux x86_64 and ARM64
 <!-- index:end -->
 
 ---
@@ -678,3 +679,23 @@ Template:
   (already on `PATH`). Moving to a newer 24.x is the same steps with the new version.
 - Why: The owner asked to install Node (R-002). The official tarball needs no system-wide package
   or version manager, and nothing else on the machine changes.
+
+## D-052 — Continuous integration on Linux x86_64 and ARM64
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `.github/workflows/ci.yml` runs on every pull request, on `main`, and by hand, with three
+  jobs whose names are the required checks of spec 04: **`Check (format, policy, UI)`** (`cargo fmt
+  --check`, `cargo deny check` with `cargo-deny` 0.22.3 built from source, Node.js from
+  `ui/.node-version` through `actions/setup-node` with its cache off, and `cargo xtask ui --check`),
+  and **`Test (Linux x86_64)`** and **`Test (Linux ARM64)`** (on `ubuntu-latest` and
+  `ubuntu-24.04-arm`: clippy, tests, the release build, the static musl release build for that
+  architecture, and a smoke test that each static binary is static and answers `--version` and
+  `--help`, and that a bad option exits with 2). rustup comes from the runner or, where missing, from
+  `.github/scripts/install-rustup.sh` (a pinned, checksummed `rustup-init`, as tmdu's D-062).
+  `codeql.yml` analyzes Rust, JavaScript/TypeScript, Actions, and Python (build mode none) on pull
+  requests, `main`, and weekly; `scorecard.yml` runs OpenSSF Scorecard on `main` and weekly.
+  `dependabot.yml` covers Cargo, npm (`/ui`), and Actions, grouped weekly. The repository requires
+  every action to be pinned to a full commit SHA (set 2026-12-18). Later items add their jobs: the
+  `systemd-analyze security` check (R-007), fuzzing (R-020), the container image (R-022).
+- Why: DriveBy is Linux-only (D-003), so CI covers its two architectures on native runners, which
+  also proves the static builds that releases ship (D-037). Spec 04 and tmdu's CI are the pattern.

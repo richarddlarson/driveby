@@ -31,12 +31,17 @@ workspace with `driveby-record`, `-config`, `-harden`, `-parse`, `-listen`, `-ca
 `driveby` (each sensor and command answers `--version`/`--help` and says which roadmap item builds
 it), `cargo xtask gate` and `cargo xtask ui`, and the report UI scaffold (Svelte 5, Vite 8,
 TypeScript 6.0, ESLint with the text-only rules, Vitest) with its first `ui/dist/`. The gate passes
-with `--ui`; two UI builds are byte-identical; static musl binaries build. Both commits are on
-`session/2026-12-18-skeleton` (renamed from `-publish` before any push), not pushed yet.
-**Next:** push the branch and open the session's PR when the owner asks. Then R-003 (CI and the
-rulesets), then R-004 (`driveby-record` and `driveby-config`). The owner reviews the Proposed
-decisions and Q1 to Q7 along the way.
-Waiting on the owner: the review; the go-ahead to push.
+with `--ui`; two UI builds are byte-identical; static musl binaries build. Both commits went
+out as PR #1 (branch `session/2026-12-18-skeleton`, renamed from `-publish` before any push), which
+`ci-shipper` merged at the owner's word (no CI existed yet). Then the owner asked for **R-003**
+(in progress, D-052): `ci.yml` (format, policy, and UI checks; tests and static builds on Linux
+x86_64 and ARM64), `codeql.yml`, `scorecard.yml`, and `dependabot.yml`, on
+`session/2026-12-18-ci`; the repository now requires actions pinned to commit SHAs.
+**Next:** push `session/2026-12-18-ci` and open its PR when the owner asks, so the workflows run for
+the first time; fix what they find; then create the three rulesets of spec 04 and merge. Then R-004
+(`driveby-record` and `driveby-config`). The owner reviews the Proposed decisions and Q1 to Q7
+along the way.
+Waiting on the owner: the go-ahead to push; the review.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -79,7 +84,9 @@ moves there (newest first) and is replaced by the new one.
 - **Done when:** the gate passes locally with every crate present.
 
 ### R-003 — CI and repository protection
-- **Status:** Planned.
+- **Status:** In progress (2026-12-18; D-052). The workflows and Dependabot configuration are written,
+  and the repository now requires SHA-pinned actions. Left: their first run on the session's pull
+  request, then the three rulesets of spec 04 with the check names of D-052.
 - **Steps:** `ci.yml` (check: format, `cargo deny`, the UI's checks and bundle comparison; test on
   Linux x86_64 and ARM64; the musl release build), `codeql.yml`, `scorecard.yml`, `dependabot.yml`
   entries for Cargo, npm, Docker, and Actions; then the rulesets of spec 04 with the check names.

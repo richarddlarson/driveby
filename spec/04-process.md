@@ -64,8 +64,8 @@ Set on GitHub (Settings → Rules, Code security, Actions), not in files, once C
   commit** (squash and rebase are turned off for the repository); every CI check must pass first; no
   force-pushes and no deletion. The owner's admin role may bypass **only through a pull request**,
   never by pushing. Merged branches are deleted automatically. The required checks are the jobs of
-  `ci.yml` (listed in spec 16 §5 once it exists). A pull request needs no approving review (the
-  owner works alone). Renaming a CI job means updating this list and the ruleset in the same pull
+  `ci.yml` (D-052): `Check (format, policy, UI)`, `Test (Linux x86_64)`, and `Test (Linux ARM64)`.
+  A pull request needs no approving review (the owner works alone). Renaming a CI job means updating this list and the ruleset in the same pull
   request.
 - **Release tags `v*`:** only the owner can create them, and nobody can move or delete one (two
   rulesets, as in tmdu).
@@ -75,7 +75,8 @@ Set on GitHub (Settings → Rules, Code security, Actions), not in files, once C
   JavaScript/TypeScript, the Actions workflows, and Python (the assistant's hook script). OpenSSF
   Scorecard's results go to code scanning too.
 - **Secret scanning** with push protection is on. **Private vulnerability reporting** is on.
-- **Actions:** every action pinned to a full commit SHA, read-only token by default, and pull
+- **Actions:** every action pinned to a full commit SHA (required by the repository's Actions
+  settings), read-only token by default, and pull
   requests from outside contributors need approval before their workflows run.
 - **Repository details:** description "DriveBy: a hardened, low-interaction honeypot sensor for
   Linux that records drive-by traffic and turns it into interactive HTML reports"; topics `honeypot`,
