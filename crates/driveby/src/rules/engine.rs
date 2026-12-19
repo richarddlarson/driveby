@@ -612,7 +612,9 @@ mod tests {
 
     #[test]
     fn mistakes_are_named() {
-        for (yaml, want) in [
+        // The failure message names the case by number only: CodeQL treats text that passes
+        // through a rule's `password_matches` as a secret (rust/cleartext-logging).
+        for (case, (yaml, want)) in [
             ("path_matches: '(unclosed'", "path_matches"),
             ("transport: sctp", "transport"),
             ("payload_contains: ['']", "payload_contains"),
@@ -621,9 +623,12 @@ mod tests {
             ("{}", "nothing"),
             ("path_matches: '(a)\\1'", "path_matches"),
             ("pathh: /x", "pathh"),
-        ] {
-            let e = when(yaml).unwrap_err();
-            assert!(e.contains(want), "{yaml}: {e}");
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let named = when(yaml).is_err_and(|e| e.contains(want));
+            assert!(named, "case {case}");
         }
         // A pattern too large to compile is refused, not built.
         let huge = format!("path_matches: '{}'", "(a|b|c|d){1000}".repeat(20));
