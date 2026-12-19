@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- For `npm run dev` only. Real report pages are written by the reporter (spec 12 §4). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DriveBy report (development)</title>
+    <!-- The title holds markup on purpose: it must appear as text, never as HTML. -->
+    <script type="application/json" id="driveby-data">
+      {
+        "schema": 1,
+        "title": "Sample report \u003cscript\u003ealert(1)\u003c/script\u003e",
+        "sensor": "dev",
+        "period": { "from": "2026-12-17T14:00Z", "to": "2026-12-18T14:00Z" }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

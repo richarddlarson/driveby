@@ -1,0 +1,52 @@
+# cargo-deny policy (spec 15 §3). `cargo deny check` runs in the commit gate and in CI.
+
+[graph]
+all-features = true
+
+[advisories]
+# Every vulnerability, unmaintained, unsound, or yanked-crate advisory fails until fixed, or until
+# it is ignored here with a reason and a decision (D-NNN).
+unmaintained = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Anything compiled into DriveBy (spec 15 §2). For dual-licensed crates, one allowed option is enough.
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "0BSD",
+  "Zlib",
+  "BSL-1.0",
+  "Unlicense",
+  "CC0-1.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+]
+confidence-threshold = 0.93
+# The list is the policy, not an inventory: a license no crate uses yet is fine.
+unused-allowed-license = "allow"
+# Exceptions only by a recorded decision.
+exceptions = []
+
+[licenses.private]
+# xtask is never published or shipped (D-035); it is still MIT, like the rest of the workspace.
+ignore = false
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = []
+
+[sources]
+# Only crates.io: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -20,13 +20,23 @@ a disk budget, with the segment (compression) interval configurable, default 5 m
 with a TypeScript report UI (D-004, D-007); public and MIT (D-005, D-006). The complete spec was
 written (D-001 to D-046; Proposed decisions await the owner's review), with the repository files and
 the Claude Code setup (`CLAUDE.md`, the `ci-shipper` agent, the guard hook with marker
-`DRIVEBY_CI_AGENT=1`). The bootstrap commit is local only; the GitHub repository is still private and
-empty.
-**Next:** the owner reviews the spec, especially the Proposed decisions and Q1 to Q7. Then R-001 (at
-the owner's request: push the bootstrap commit, make the repository public, set its details and
-security settings), then R-002 (the workspace skeleton; install Node.js 24 LTS in the owner's
-account).
-Waiting on the owner: the review; the go-ahead for R-001.
+`DRIVEBY_CI_AGENT=1`). Asked whether to wait before going public, the owner chose to go public with
+the first push: **R-001 done**. The bootstrap commit was pushed to `main`, and the repository was made
+public with its description, topics, merge settings (merge commits only, branches deleted on merge),
+wiki and projects off, discussions on, private vulnerability reporting, Dependabot alerts and
+security updates, and secret scanning with push protection. Then, at the owner's request, **R-002
+done** (D-047 to D-051 Proposed, except D-051's installation, which the owner asked for): Node.js
+24.24.0 installed in the owner's account (checked against the official checksums); the Cargo
+workspace with `driveby-record`, `-config`, `-harden`, `-parse`, `-listen`, `-capture`, and
+`driveby` (each sensor and command answers `--version`/`--help` and says which roadmap item builds
+it), `cargo xtask gate` and `cargo xtask ui`, and the report UI scaffold (Svelte 5, Vite 8,
+TypeScript 6.0, ESLint with the text-only rules, Vitest) with its first `ui/dist/`. The gate passes
+with `--ui`; two UI builds are byte-identical; static musl binaries build. Both commits are on
+`session/2026-12-18-skeleton` (renamed from `-publish` before any push), not pushed yet.
+**Next:** push the branch and open the session's PR when the owner asks. Then R-003 (CI and the
+rulesets), then R-004 (`driveby-record` and `driveby-config`). The owner reviews the Proposed
+decisions and Q1 to Q7 along the way.
+Waiting on the owner: the review; the go-ahead to push.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -36,7 +46,8 @@ moves there (newest first) and is replaced by the new one.
 ## Phase 0: Bootstrap
 
 ### R-001 — Publish the repository on GitHub
-- **Status:** Planned (waiting for the owner's go-ahead).
+- **Status:** Done (2026-12-18): <https://github.com/richarddlarson/driveby>, public, with the
+  details, merge settings, and security settings of spec 04 applied.
 - **Steps:**
   1. Add the remote (`git remote add origin https://github.com/richarddlarson/driveby.git`) and push
      `main` (with `DRIVEBY_CI_AGENT=1`, spec 04 §CI hand-off step 6).
@@ -48,7 +59,10 @@ moves there (newest first) and is replaced by the new one.
 - **Done when:** the repository is public and shows the README, license, and community files.
 
 ### R-002 — Workspace skeleton and tooling
-- **Status:** Planned.
+- **Status:** Done (2026-12-18; D-047 to D-051). The workspace, every crate of spec 05 §1 except
+  `driveby-emulate` (R-025), the sensors' option parser, the `driveby` command with every command of
+  spec 13 §2 (each says which roadmap item builds it), `cargo xtask gate` and `ui`, Node.js 24 LTS,
+  and the report UI scaffold with its first committed bundle. No local git hook (step 4).
 - **Steps:**
   1. `rust-toolchain.toml` (1.100.1; `rustfmt`, `clippy`; targets `x86_64-unknown-linux-musl` and
      `aarch64-unknown-linux-musl`), the workspace `Cargo.toml` (members `crates/*` and `xtask`;

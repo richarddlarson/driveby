@@ -1,0 +1,7 @@
+# The exact toolchain every build uses, locally and in CI (D-004). Moving it forward is its own
+# commit, made after the gate (spec 04) passes.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
+profile = "minimal"

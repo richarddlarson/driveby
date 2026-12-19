@@ -68,6 +68,11 @@ Template:
 - [D-044](#d-044--nodejs-pinned-for-building-the-report-ui-only) Node.js pinned, for building the report UI only
 - [D-045](#d-045--initial-dependency-set) Initial dependency set
 - [D-046](#d-046--two-users-sensors-write-raw-data-only) Two users: sensors write raw data only
+- [D-047](#d-047--workspace-layout-lints-and-the-release-profile) Workspace layout, lints, and the release profile
+- [D-048](#d-048--the-sensors-parse-their-options-with-the-standard-library) The sensors parse their options with the standard library
+- [D-049](#d-049--how-the-report-ui-is-built) How the report UI is built
+- [D-050](#d-050--cargo-xtask-gate-and-cargo-xtask-ui) `cargo xtask gate` and `cargo xtask ui`
+- [D-051](#d-051--nodejs-on-the-owners-machine) Node.js on the owner's machine
 <!-- index:end -->
 
 ---
@@ -597,3 +602,79 @@ Template:
 - Why: If a sensor were ever compromised, it could neither read the owner's API keys nor alter
   summaries and reports; it could only write raw records, which the reporter already treats as
   hostile and whose sealed copies are hashed.
+
+## D-047 — Workspace layout, lints, and the release profile
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The workspace (`Cargo.toml`, members `crates/*` and `xtask`) shares version `0.1.0`,
+  edition 2024, `rust-version` 1.100, the MIT license, the repository URL, and `publish = false`.
+  Packages are named `driveby-<crate>` (and `driveby` for the reporter); crates in the workspace use
+  each other through `[workspace.dependencies]`, where an entry is added when a crate first uses it.
+  Workspace lints: `unsafe_code = "deny"`; clippy `all` and `pedantic` (with four noisy pedantic lints
+  allowed, as tmdu's D-035), `undocumented_unsafe_blocks`, `unwrap_used`, and `expect_used` denied.
+  `driveby-record`, `driveby-parse`, and the sensors also deny `clippy::indexing_slicing`, and
+  `driveby-parse` denies `clippy::arithmetic_side_effects` (spec 17 §2); tests may unwrap, expect, and
+  index (`clippy.toml`). The sensors start as `#![forbid(unsafe_code)]`; `driveby-capture` relaxes
+  that to the workspace's `deny` when its `sys.rs` arrives (R-008). One release profile for every
+  program: `opt-level = 3`, fat LTO, one codegen unit, `panic = "abort"`, symbols stripped.
+  `driveby-emulate` is not created until R-025.
+- Why: tmdu's settings, proven over its life, plus the stricter rules spec 17 asks of code that
+  touches traffic data. Aborting on panic in the reporter too is safe because its errors are values,
+  and spec 17 §2 keeps one bad segment from stopping later runs. Measured 2026-12-18: the static
+  (musl) skeleton binaries are 390 KB per sensor and 780 KB for `driveby`.
+
+## D-048 — The sensors parse their options with the standard library
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `driveby-config::sensor_args` parses the sensors' four options (`--config <path>` or
+  `--config=<path>`, `--check`, `-V`/`--version`, `-h`/`--help`) with `std` only. `--help` and
+  `--version` win wherever they appear; a repeated or unknown option is an error (exit code 2, spec
+  06 §7), shown with control characters escaped. `$DRIVEBY_CONFIG` (if not empty) replaces the
+  default path. Only the `driveby` command uses `clap` (with its `derive` and `string` features).
+  Every program's `--version` prints `<program> <version> (<arch>-linux)`.
+- Why: Spec 05 §6 keeps `clap` out of the sensors' dependencies; four options don't need it.
+
+## D-049 — How the report UI is built
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `ui/` is an npm package (`driveby-report-ui`, private) built by Vite in library mode
+  into exactly two files: `dist/app.js`, one classic (IIFE) script, and `dist/app.css`. The reporter
+  content-hashes their names when it writes them beside the reports (spec 12 §4). Runtime
+  dependency: Svelte 5 (ECharts joins at R-015, D-022). Development dependencies: Vite 8 with
+  `@sveltejs/vite-plugin-svelte`, TypeScript **6.0** (`~6.0.3`: typescript-eslint supports
+  TypeScript only below 6.1, so TypeScript 7 waits for it), `svelte-check`, ESLint 10 with
+  `@eslint/js`, `typescript-eslint` (strict), and `eslint-plugin-svelte`, `globals`, Prettier with
+  `prettier-plugin-svelte`, and Vitest. TypeScript is strict with `noUncheckedIndexedAccess` and
+  `exactOptionalPropertyTypes`. ESLint makes these errors: `{@html}`, `innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `createContextualFragment`, `parseFromString`, `document.write`/`writeln`,
+  `eval`, implied eval, `new Function`, and `javascript:` URLs. `ui/.npmrc` sets `ignore-scripts`,
+  `save-exact`, and `engine-strict`. `ui/index.html` is a development page only (`npm run dev`).
+- Why: A classic script is the one kind browsers run from `file://` (spec 12 §6). Two fixed file
+  names make the build easy to compare and embed. The lint rules turn spec 12 §6's "text only" into
+  a check (tried 2026-12-18: a file using `{@html}` and `innerHTML` fails with both errors). Two
+  builds of the skeleton gave identical bytes (`app.js` 31.5 KB, `app.css` 0.6 KB).
+
+## D-050 — `cargo xtask gate` and `cargo xtask ui`
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `cargo xtask gate` runs the commit gate of spec 04 in order, stopping at the first
+  failure, then the UI checks when `ui/` differs from `origin/main` (committed or not; when git
+  can't tell, they run), or always with `--ui`. `cargo xtask ui` runs the UI checks and rebuilds
+  `ui/dist/`; `cargo xtask ui --check` builds into `target/ui-check/` instead and fails unless it
+  matches the committed `ui/dist/` byte for byte. The UI checks: the Node.js major version in
+  `ui/.node-version`, `npm ci --ignore-scripts`, `npm run check` (svelte-check), `npm run lint`
+  (ESLint and Prettier), `npm test` (Vitest), and the license check, which reads the allow list
+  from `deny.toml` (one list for Rust and npm) and checks every production package in
+  `ui/package-lock.json`. `xtask` depends on `serde_json` (MIT OR Apache-2.0) for that.
+- Why: One command for the whole gate, locally and in CI; the bundle comparison keeps the
+  committed UI honest (D-022).
+
+## D-051 — Node.js on the owner's machine
+- Date: 2026-12-18
+- Status: Accepted (the owner asked for it; the method is Proposed)
+- Decision: Node.js 24 LTS (v24.24.0, with npm 11.21.3) is installed in the owner's account from
+  the official `nodejs.org` tarball, checked against the release's `SHASUMS256.txt`, unpacked to
+  `~/.local/opt/node-v24.24.0-linux-x64/`, with `node`, `npm`, and `npx` linked into `~/.local/bin`
+  (already on `PATH`). Moving to a newer 24.x is the same steps with the new version.
+- Why: The owner asked to install Node (R-002). The official tarball needs no system-wide package
+  or version manager, and nothing else on the machine changes.

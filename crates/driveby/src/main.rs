@@ -1,0 +1,220 @@
+//! `driveby`: the reporter and administration command (spec 13 §2). It never listens on a port;
+//! it seals what the sensors recorded, understands it, and writes the reports (spec 09–12).
+//!
+//! Every command is declared here as spec 13 §2 lists it; each names the roadmap item that builds
+//! it until it exists.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
+
+const ABOUT: &str = "DriveBy's reporter: seals what the sensors recorded, characterizes the \
+                     traffic, and writes static HTML reports (spec 09-13).";
+
+#[derive(Debug, Parser)]
+#[command(name = "driveby", about = ABOUT)]
+struct Cli {
+    #[arg(
+        long,
+        global = true,
+        value_name = "PATH",
+        help = "The configuration file [default: $DRIVEBY_CONFIG, or /etc/driveby/driveby.toml]"
+    )]
+    config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Create the configuration, folders, and TLS certificate (never overwrites a file)
+    Init {
+        /// Take every default without asking
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Validate or show the configuration
+    #[command(subcommand)]
+    Config(ConfigCommand),
+    /// What the timer runs: seal, summarize, roll up, report, publish, prune
+    Run {
+        /// Exit quietly with success if another run holds the lock
+        #[arg(long)]
+        quiet_if_locked: bool,
+    },
+    /// Run `driveby run` after each segment and update feeds daily (for containers)
+    Schedule,
+    /// Compress and verify closed segments
+    Seal,
+    /// Build a report now
+    Report(ReportArgs),
+    /// Run the publish step now
+    Publish,
+    /// Apply retention and the disk budget
+    Prune {
+        /// Show what would be deleted without deleting it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Rebuild summaries and reports for a period with current feeds and rules
+    Reprocess {
+        #[arg(long, value_name = "TIME")]
+        from: String,
+        #[arg(long, value_name = "TIME")]
+        to: String,
+    },
+    /// Download and list the enrichment datasets
+    #[command(subcommand)]
+    Feeds(FeedsCommand),
+    /// Manage the all-ports redirect table (needs root)
+    #[command(subcommand)]
+    Firewall(FirewallCommand),
+    /// Sensors, segments, runs, drops, disk use, feed ages, and warnings
+    Status {
+        /// JSON for monitoring
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print records safely (control characters escaped)
+    Dump(DumpArgs),
+    /// The classification rule pack
+    #[command(subcommand)]
+    Rules(RulesCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum ConfigCommand {
+    /// Validate the configuration for every program
+    Check,
+    /// Print the effective configuration (secrets masked)
+    Show,
+}
+
+#[derive(Debug, Args)]
+struct PeriodArgs {
+    /// The last DURATION, for example 15m, 6h, 3d, 2w, 1mo, 1y
+    #[arg(long, value_name = "DURATION", conflicts_with_all = ["from", "period"])]
+    last: Option<String>,
+    /// The start (RFC 3339, or a date in the report time zone)
+    #[arg(long, value_name = "TIME", requires = "to")]
+    from: Option<String>,
+    /// The end
+    #[arg(long, value_name = "TIME", requires = "from")]
+    to: Option<String>,
+    /// A calendar period: 15m, 30m, 1h, …, day, week, month, quarter, year
+    #[arg(long, value_name = "UNIT", requires = "at", conflicts_with = "from")]
+    period: Option<String>,
+    /// Any time inside the calendar period
+    #[arg(long, value_name = "TIME", requires = "period")]
+    at: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct ReportArgs {
+    #[command(flatten)]
+    period: PeriodArgs,
+    /// Write one file with the assets inlined, for sharing
+    #[arg(long)]
+    standalone: bool,
+    /// Where to write the report
+    #[arg(long, value_name = "PATH")]
+    out: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct DumpArgs {
+    #[command(flatten)]
+    period: PeriodArgs,
+    /// Decode each record's protocol
+    #[arg(long)]
+    decode: bool,
+    /// Print JSON instead of text
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Subcommand)]
+enum FeedsCommand {
+    /// Download feeds (all enabled feeds, or the ones named)
+    Update { names: Vec<String> },
+    /// Each feed: enabled, version, age, license, size
+    List,
+}
+
+#[derive(Debug, Subcommand)]
+enum FirewallCommand {
+    /// Write the redirect table
+    Apply,
+    /// Delete the redirect table
+    Remove,
+    /// Print the redirect table
+    Show,
+}
+
+#[derive(Debug, Subcommand)]
+enum RulesCommand {
+    /// List the rules
+    List,
+    /// Test a rule file against the fixtures
+    Test { file: PathBuf },
+    /// The most common unclassified payloads
+    Coverage,
+}
+
+impl Command {
+    /// The roadmap item that builds this command (spec 14).
+    fn roadmap_item(&self) -> &'static str {
+        match self {
+            Self::Init { .. } | Self::Config(_) | Self::Status { .. } | Self::Dump(_) => "R-010",
+            Self::Seal => "R-011",
+            Self::Feeds(_) => "R-013",
+            Self::Rules(_) => "R-014",
+            Self::Run { .. } | Self::Schedule | Self::Report(_) => "R-016",
+            Self::Publish => "R-017",
+            Self::Prune { .. } | Self::Reprocess { .. } => "R-018",
+            Self::Firewall(_) => "R-009",
+        }
+    }
+}
+
+fn command() -> clap::Command {
+    Cli::command().version(
+        driveby_config::version_line("driveby")
+            .trim_start_matches("driveby ")
+            .to_owned(),
+    )
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::from_arg_matches(&command().get_matches()) {
+        Ok(cli) => cli,
+        Err(error) => error.exit(),
+    };
+    eprintln!(
+        "driveby: this command is not built yet (roadmap {})",
+        cli.command.roadmap_item()
+    );
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        command().debug_assert();
+    }
+
+    #[test]
+    fn report_periods_parse() {
+        let cli = Cli::try_parse_from(["driveby", "report", "--last", "3d"]).unwrap();
+        assert!(matches!(cli.command, Command::Report(_)));
+        assert!(Cli::try_parse_from(["driveby", "report", "--from", "2026-12-18"]).is_err());
+        assert!(
+            Cli::try_parse_from(["driveby", "report", "--last", "1h", "--period", "day"]).is_err()
+        );
+    }
+}

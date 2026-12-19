@@ -83,11 +83,12 @@ Size budget: a report's embedded data is at most 2 MB by default (`[reports] max
 that, tables are cut to their top rows with a note pointing to `driveby dump` or a shorter period.
 
 ## 5. The UI (D-022)
-- **Stack:** TypeScript (strict), Svelte 5, Apache ECharts 6 (charts, map, Sankey, heatmaps),
-  Vite. Country shapes from Natural Earth (1:110m, public domain), simplified and bundled. No other
-  runtime dependencies without a decision. Development dependencies: TypeScript, Vite, the Svelte
-  plugin, ESLint with `eslint-plugin-svelte` (including `svelte/no-at-html-tags` as an error),
-  Prettier, Vitest, and Playwright for the browser tests (spec 18 §6).
+- **Stack:** TypeScript (strict), Svelte 5, Apache ECharts 6 (charts, map, Sankey, heatmaps; added
+  at R-015), Vite. Country shapes from Natural Earth (1:110m, public domain), simplified and bundled.
+  No other runtime dependencies without a decision. Development dependencies and the build are in
+  D-049 (TypeScript 6.0, Vite 8, svelte-check, ESLint with the text-only rules, Prettier, Vitest);
+  Playwright joins for the browser tests (spec 18 §6). The build is two files, `app.js` (a classic
+  script) and `app.css`.
 - **Look:** a clean dashboard layout with a sticky header (period, sensor, navigation to the
   previous and next period of the same kind), cards for the sections, dense but readable tables, and
   a color system that works in light and dark mode (follows the system, with a toggle). Category

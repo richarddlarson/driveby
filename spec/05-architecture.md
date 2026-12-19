@@ -155,6 +155,10 @@ the exact list is enforced by review and `cargo deny`.
 | `pcap-parser`, `etherparse` | pcapng blocks and packet headers | MIT / Apache-2.0 |
 | `rcgen` | the self-signed certificate written by `driveby init` | MIT / Apache-2.0 |
 
+`driveby` uses `clap` with its `derive` and `string` features; the sensors parse their four
+options with `std` (D-048). `xtask`, never shipped, uses `serde_json` for the UI's license check
+(D-050).
+
 Chosen later, each with its own decision: a YAML parser for the rule pack and Nuclei templates
 (R-014), a prefix-trie crate for address-range lookups (R-013), a DNS client for Team Cymru lookups
 (R-027). Tests add `proptest` and `insta`. The report UI's npm dependencies are listed in spec 12 §5.
