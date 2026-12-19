@@ -9,39 +9,29 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 (bootstrap, on `main`, D-038):** The owner gave the brief (spec 00) and asked for tmdu's
-repository shape and practices. At kick-off the owner answered eight questions: every capture level
-and every response mode is configurable per instance, with ports-and-capture and banner-with-TLS as
-the defaults (D-009, D-010); a network context so a LAN sensor is understood as one (D-011); VPS,
-container, and Raspberry Pi deployments (D-012); reports to a local folder, optional publishing, and
-an optional separate viewer (D-013); offline datasets, keyed sources, and active lookups only through
-services the senders don't control (D-014, with research in spec 10 §4); raw data kept forever within
-a disk budget, with the segment (compression) interval configurable, default 5 minutes (D-015); Rust
-with a TypeScript report UI (D-004, D-007); public and MIT (D-005, D-006). The complete spec was
-written (D-001 to D-046; Proposed decisions await the owner's review), with the repository files and
-the Claude Code setup (`CLAUDE.md`, the `ci-shipper` agent, the guard hook with marker
-`DRIVEBY_CI_AGENT=1`). Asked whether to wait before going public, the owner chose to go public with
-the first push: **R-001 done**. The bootstrap commit was pushed to `main`, and the repository was made
-public with its description, topics, merge settings (merge commits only, branches deleted on merge),
-wiki and projects off, discussions on, private vulnerability reporting, Dependabot alerts and
-security updates, and secret scanning with push protection. Then, at the owner's request, **R-002
-done** (D-047 to D-051 Proposed, except D-051's installation, which the owner asked for): Node.js
-24.24.0 installed in the owner's account (checked against the official checksums); the Cargo
-workspace with `driveby-record`, `-config`, `-harden`, `-parse`, `-listen`, `-capture`, and
-`driveby` (each sensor and command answers `--version`/`--help` and says which roadmap item builds
-it), `cargo xtask gate` and `cargo xtask ui`, and the report UI scaffold (Svelte 5, Vite 8,
-TypeScript 6.0, ESLint with the text-only rules, Vitest) with its first `ui/dist/`. The gate passes
-with `--ui`; two UI builds are byte-identical; static musl binaries build. Both commits went
-out as PR #1 (branch `session/2026-12-18-skeleton`, renamed from `-publish` before any push), which
-`ci-shipper` merged at the owner's word (no CI existed yet). Then the owner asked for **R-003**
-(in progress, D-052): `ci.yml` (format, policy, and UI checks; tests and static builds on Linux
-x86_64 and ARM64), `codeql.yml`, `scorecard.yml`, and `dependabot.yml`, on
-`session/2026-12-18-ci`; the repository now requires actions pinned to commit SHAs.
-**Next:** push `session/2026-12-18-ci` and open its PR when the owner asks, so the workflows run for
-the first time; fix what they find; then create the three rulesets of spec 04 and merge. Then R-004
-(`driveby-record` and `driveby-config`). The owner reviews the Proposed decisions and Q1 to Q7
-along the way.
-Waiting on the owner: the go-ahead to push; the review.
+**2026-12-18 (second session; branch `session/2026-12-18-sensors`, five local commits, not
+pushed):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
+release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
+asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
+one commit each, the gate passing before every one: `driveby-record` and `driveby-config` with
+their fuzz targets (D-053 to D-055); `driveby-listen` in silent mode (D-056); banner mode and TLS
+termination (D-057); `driveby-harden` and the systemd units (D-058); and `driveby-capture` (D-059).
+Running the real code under the real sandbox changed the design in three places, each recorded in
+D-058: a stop signal during a timed wait needs `restart_syscall` (the first allowlist would have
+killed the listener on some shutdowns); musl makes different system calls (CI now runs the
+listener's and the capture's tests against the static builds); and systemd's `RestrictSUIDSGID`
+refuses setgid folders (they now inherit setgid from `raw/`). Also found: the static builds need a
+musl C compiler for `ring` (CI installs `musl-tools`), and two parallel tests could be given the
+same port (fixed). Not verified here: the seccomp lists on ARM64 (the first CI run tests them), the
+units under the system manager with `User=` and ambient capabilities (tested under the user
+manager without those), and Landlock ABI 5–6 (this kernel has 4).
+**Next:** the owner reviews D-053 to D-059 and the questions in the decision record; on their word,
+`ci-shipper` pushes the branch and opens its PR, whose first CI run checks ARM64 and the static
+builds. Then R-009 (all-ports mode and `driveby firewall`) or R-010 (the `driveby` command, whose
+`init` writes the TLS certificate).
+Waiting on the owner: the review of D-053 to D-059 and the record's questions; the go-ahead to
+push.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
