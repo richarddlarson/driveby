@@ -71,9 +71,9 @@ interpreting input.
 
 ## 4. Presets
 A preset is a named, fixed response script. The built-in presets are below; `driveby init` assigns
-them by port number, an unknown port gets `generic`, and the owner may define or override presets in
-the configuration (bytes as UTF-8 text with `\r`, `\n`, `\xNN` escapes). A preset never contains
-anything taken from traffic.
+them by port number (a port behind a router's forward by its public port, D-078), an unknown port
+gets `generic`, and the owner may define or override presets in the configuration (bytes as UTF-8
+text with `\r`, `\n`, `\xNN` escapes). A preset never contains anything taken from traffic.
 
 | Preset | Default ports | Greeting | Framing | Replies |
 |--------|---------------|----------|---------|---------|

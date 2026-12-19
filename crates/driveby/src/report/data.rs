@@ -20,7 +20,7 @@ pub const SCHEMA: u32 = 1;
 
 /// The dimensions a report leaves out: the cube goes separately, and sources are listed with
 /// their enrichment instead.
-const SKIP: [&str; 7] = [
+const SKIP: [&str; 8] = [
     "cube",
     "source",
     "scope",
@@ -28,6 +28,7 @@ const SKIP: [&str; 7] = [
     "lan_host",
     "lan_mac",
     "lan_chatter",
+    "forward",
 ];
 
 /// How much of the summary a report keeps; the levels are tried in order until one fits.
@@ -642,8 +643,14 @@ fn plain_sample_out(
                     source: c.src.to_canonical().to_string(),
                     sport: c.sport,
                     destination: c.dst.to_canonical().to_string(),
-                    port: c.dport,
-                    redirected_from: c.orig_dport,
+                    // Through a router's forward, the port the internet used (D-078); the
+                    // network section lists the forwards.
+                    port: sample.public.unwrap_or(c.dport),
+                    redirected_from: if sample.public.is_some() {
+                        None
+                    } else {
+                        c.orig_dport
+                    },
                     preset: c.preset.clone(),
                     close: serde_json::to_value(c.close).ok(),
                     length: c.rx_len,
@@ -668,7 +675,7 @@ fn plain_sample_out(
                     source: d.src.to_canonical().to_string(),
                     sport: d.sport,
                     destination: d.dst.to_canonical().to_string(),
-                    port: d.dport,
+                    port: sample.public.unwrap_or(d.dport),
                     redirected_from: None,
                     preset: None,
                     close: None,

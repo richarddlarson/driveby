@@ -173,3 +173,20 @@ table inet driveby {
   addresses with the registered maker (when the `oui` feed is on), and their chatter by protocol.
   The default `lan_ranges` are 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, and fe80::/10.
   `[[network.host]]` names a host by `mac` or `address`.
+
+**Port forwards (D-078).** A router may forward a public port to a different local one (the
+internet's 22 to the sensor's 922). `[[network.forward]]` entries (`public`, `local`, `protocol`
+`tcp`, `udp`, or `both`; a port or a range such as `"10000-10100"`, ranges mapped in order) tell
+DriveBy so:
+- the sensors still record the local port; the listener only chooses a forwarded port's default
+  preset by its public port (spec 06 §4), so 922 answers as SSH;
+- the reporter counts an arrival at a forwarded local port at its public port before anything
+  else reads it: port tables, the cube, scans, the "unexpected protocol" check, the rules
+  (`port: 22`), samples, and `driveby dump`'s filter. In `lan` context only arrivals from outside
+  the LAN are translated (a LAN host reaches the local port directly); in `forwarded` and
+  `internet`, all are;
+- summaries keep the public port, and count arrivals by forward (`forward`: `tcp 22 922`), so a
+  later change to the table leaves past summaries as they were (`driveby reprocess` applies the
+  current one);
+- the report's network section lists the forwards once, with their arrivals; published copies
+  leave the local ports out.

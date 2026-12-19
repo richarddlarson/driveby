@@ -208,9 +208,27 @@ size limits.
 
 **With R-019, the reporting requirements (R-010 to R-019) are all built.**
 
+The owner accepted D-075 to D-077, and `ci-shipper` merged PR #18 once CI was green. Before that,
+the local gate's index test failed after 21:00 UTC: the corpus's twenty hours then all fell on the
+open day, so no day had closed. The corpus now always starts before the last UTC midnight.
+
+Then, before R-020, the owner raised routers that forward a public port to a different local one
+(the internet's 22 to the sensor's 922). **Port forwards are done** (D-078, Proposed; the owner
+chose the names `public` and `local`, and one listing in the network section):
+- `[[network.forward]]` (`public`, `local`, `protocol`; ports or ranges), checked by `config
+  check`;
+- the listener chooses a forwarded port's banner by its public port; the sensors still record the
+  local one;
+- the reporter counts what came through a forward at its public port before anything reads it
+  (port tables, scans, the rules, the "unexpected protocol" check, samples, `dump --filter`); in
+  LAN context only traffic from outside the LAN;
+- the network section lists the forwards with their arrivals; published copies leave the local
+  ports out.
+
 **Next:** Phase 3 (release), starting with R-020 (fuzzing in CI).
 
 Waiting on the owner:
+- D-078.
 - Caddy was never run here (the viewer's Caddyfile is checked only by a test of its policy), and
   SSH publishing was tested only up to its command line; both want a try on a real host.
 

@@ -135,8 +135,12 @@ fn unexpected(transport: Transport, port: u16, spoken: Protocol, keys: &mut Keys
 
 /// A TCP connection.
 pub fn conn(c: &Conn) -> Analysis {
+    conn_to(c, c.orig_dport.unwrap_or(c.dport))
+}
+
+/// A TCP connection sent to `port` (behind a router's forward, the public port: D-078).
+pub fn conn_to(c: &Conn, port: u16) -> Analysis {
     let mut keys = Keys::new();
-    let port = c.orig_dport.unwrap_or(c.dport);
     let mut fields = Fields {
         transport: "tcp",
         port,
@@ -178,14 +182,19 @@ pub fn conn(c: &Conn) -> Analysis {
 
 /// A UDP datagram.
 pub fn dgram(d: &Dgram) -> Analysis {
+    dgram_to(d, d.dport)
+}
+
+/// A UDP datagram sent to `port` (behind a router's forward, the public port: D-078).
+pub fn dgram_to(d: &Dgram, port: u16) -> Analysis {
     let mut keys = Keys::new();
     let mut fields = Fields {
         transport: "udp",
-        port: d.dport,
+        port,
         ..Fields::default()
     };
     let spoken = ident::identify(Transport::Udp, &d.data.0);
-    unexpected(Transport::Udp, d.dport, spoken, &mut keys);
+    unexpected(Transport::Udp, port, spoken, &mut keys);
     payload(spoken, &d.data.0, &mut keys, &mut fields);
     spoken.name().clone_into(&mut fields.protocol);
     Analysis {

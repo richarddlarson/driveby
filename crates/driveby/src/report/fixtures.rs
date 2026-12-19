@@ -494,10 +494,11 @@ fn lan_corpus(dir: &Path, end: Micros) {
             b"",
         ));
     }
+    // From outside, through the router's forward of 22 to 922 (D-078).
     events.push(conn(
         200,
         "203.0.113.80",
-        22,
+        922,
         start + 2 * HOUR,
         b"SSH-2.0-Go
 ",
@@ -532,6 +533,7 @@ fn lan_corpus(dir: &Path, end: Micros) {
          [retention]\nsoft_limit = \"1TiB\"\nhard_limit = \"2TiB\"\n\
          [feeds]\nenabled = [\"oui\"]\n\
          [network]\ncontext = \"lan\"\n\
+         [[network.forward]]\npublic = 22\nlocal = 922\n\
          [[network.host]]\nname = \"printer\"\naddress = \"192.168.1.60\"\n\
          [[network.host]]\nname = '<img src=x onerror={CANARY}>'\nmac = \"B8:27:EB:00:00:70\"\n",
         data.display(),

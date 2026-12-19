@@ -99,6 +99,7 @@ Template:
 - [D-075](#d-075--publishing-and-the-viewer-as-built-r-017) Publishing and the viewer as built (R-017)
 - [D-076](#d-076--retention-the-disk-budget-and-reprocessing-as-built-r-018) Retention, the disk budget, and reprocessing as built (R-018)
 - [D-077](#d-077--network-context-and-the-lan-as-built-r-019) Network context and the LAN as built (R-019)
+- [D-078](#d-078--port-forwards-public-and-local-ports) Port forwards: public and local ports
 <!-- index:end -->
 
 ---
@@ -1969,3 +1970,50 @@ Template:
   summary kept. A LAN's layout is the owner's private business, hence what published copies leave
   out.
 - The owner accepted it as written (2026-12-19).
+
+## D-078 — Port forwards: public and local ports
+- Date: 2026-12-19
+- Status: Proposed (the names `public` and `local`, and listing the mapping once in the network
+  section: the owner, 2026-12-19)
+- Decision:
+  1. **Configuration.** `[[network.forward]]` entries copy the router's port-forwarding table:
+     `public` (the router's port), `local` (this machine's), and `protocol` (`tcp`, the default,
+     `udp`, or `both`). A port is a number; a range is text such as `"10000-10100"`, mapped in
+     order to a local range of the same length. It lives in `[network]`, not on `[[listen.port]]`,
+     so it covers ports that only the capture or the catch-all records.
+  2. **Checks.** At most 256 entries; port 0 refused; `public` and `local` must cover as many
+     ports; no local port forwarded twice for one transport (DriveBy couldn't tell which public
+     port was used) and no public port twice; the catch-all port isn't a forward's local port.
+     Warnings: forwards in `internet` context; a local port in `sensor.exclude_ports`; a local port
+     not in `[[listen.port]]` (with `ports-only`, nothing records it; otherwise only the capture
+     does, TCP without payload, UDP its first 256 bytes; `all-ports-and-capture` covers TCP).
+  3. **The sensors still record the local port** (D-008): raw data stays a true record. The one
+     change on the sensor side is that the listener chooses a forwarded port's default preset by
+     its public port, for a listed port and behind the catch-all alike, so 922 answers as SSH. It
+     reads only the configuration.
+  4. **The reporter translates before it counts.** An arrival at a forwarded local port (behind
+     the catch-all, the original port) is taken as sent to the public port: the `port` dimension
+     and series, source rows, the cube, SYN-only scans, the "unexpected protocol" check, the rules'
+     `port` and `driveby rules coverage`, and `driveby dump`'s `--filter`. In `lan` context only
+     arrivals from outside the LAN ranges are translated, since a LAN host reaches the local port
+     directly; in `forwarded` (even when the router rewrites sources) and `internet`, all are.
+  5. **Summaries keep the result.** Each translated arrival also counts in a `forward` dimension
+     (`tcp 22 922`), and a sample keeps its public port beside the unchanged record. A later change
+     to the table leaves past summaries as they were; `driveby reprocess` applies the current one.
+  6. **Reports** use the public port everywhere, samples included (the viewer shows the public
+     port and no "redirected from" for a forwarded one). The network section (the LAN section in
+     `lan`) lists the forwards once: each configured forward with its arrivals, then any forward
+     the summaries counted that the configuration no longer lists. The section now shows in any
+     context when forwards exist.
+  7. **Published copies** keep the public ports (they are public anyway) and leave out the forward
+     table and its local ports, saying so.
+- Why: The owner: "In some cases DriveBy is running on a machine that is having traffic forwarded
+  to it from a gateway device such as a router (aka: port forwarding). In those cases the port(s)
+  that we are monitoring on the DriveBy machine may be different than the actual port(s) exposed
+  to the internet side of the gateway. … we will need to be able to indicate to DriveBy which
+  internet-facing port each of those represents in order to accurately report on the traffic."
+  Translating in the reporter keeps the sensors recorders and the raw data true, and doing it
+  before anything counts means every view agrees. Copying the router's table makes it easy to
+  check against the router. The owner chose `public` and `local` ("more descriptive … we can
+  reapproach if this turns out to be too restrictive semantically") and a single listing in the
+  network section.

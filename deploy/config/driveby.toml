@@ -19,6 +19,13 @@ context = "internet"                 # internet | forwarded | lan (D-011)
 # name = "printer"
 # mac = "00:11:22:33:44:55"
 # address = "192.168.1.20"
+# [[network.forward]]                # a port forward on the router in front of the sensor (D-078):
+# public = 22                        # the port the internet sees on the router
+# local = 922                        # the port on this machine it arrives at
+# protocol = "tcp"                   # tcp | udp | both
+# Reports, rules, and banners then treat what arrives at 922 as sent to 22. Ranges map in order:
+# public = "10000-10100" with local = "20000-20100". In LAN context, only traffic from outside
+# the LAN is taken to have come through the router.
 
 [storage]
 data_dir = "/var/lib/driveby"

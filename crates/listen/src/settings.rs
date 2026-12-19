@@ -90,6 +90,8 @@ pub struct Settings {
     pub tls_key: PathBuf,
     /// Every preset by name (the built-in ones, with the configured ones over them).
     pub presets: BTreeMap<String, Arc<Preset>>,
+    /// The router's port forwards (D-078): a forwarded port's preset is chosen by its public port.
+    pub forwards: Vec<driveby_config::file::Forward>,
 }
 
 /// The built-in presets, with the configured ones over them.
@@ -137,10 +139,12 @@ impl Settings {
             };
             let preset = (mode == Mode::Banner)
                 .then(|| {
-                    let name = port
-                        .preset
-                        .as_deref()
-                        .unwrap_or(presets::for_port(port.port));
+                    // A forwarded port answers as its public port would (D-078).
+                    let public = config
+                        .network
+                        .public_port(false, port.port)
+                        .unwrap_or(port.port);
+                    let name = port.preset.as_deref().unwrap_or(presets::for_port(public));
                     all_presets.get(name).cloned()
                 })
                 .flatten();
@@ -207,12 +211,15 @@ impl Settings {
             tls_certificate: l.tls_certificate.clone(),
             tls_key: l.tls_key.clone(),
             presets: all_presets,
+            forwards: config.network.forward.clone(),
         }
     }
 
-    /// The preset for a catch-all connection that was sent to `port` (spec 06 §4).
+    /// The preset for a catch-all connection that was sent to `port` (spec 06 §4): by the public
+    /// port when the router forwards one to it (D-078).
     pub fn preset_for(&self, port: u16) -> Option<Arc<Preset>> {
-        self.presets.get(presets::for_port(port)).cloned()
+        let public = driveby_config::file::public_port(&self.forwards, false, port).unwrap_or(port);
+        self.presets.get(presets::for_port(public)).cloned()
     }
 
     /// Whether any port terminates TLS, so the certificate is needed.
@@ -243,5 +250,40 @@ impl Settings {
             preset: None,
         });
         tcp.chain(udp).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwarded_ports_answer_as_their_public_port() {
+        let loaded = driveby_config::parse(
+            b"[sensor]\nid = \"t\"\ncapture_level = \"all-ports-and-capture\"\n\
+              [network]\ncontext = \"forwarded\"\n\
+              [[network.forward]]\npublic = 22\nlocal = 922\n\
+              [[network.forward]]\npublic = 443\nlocal = 943\n\
+              [[listen.port]]\nport = 943\n[[listen.port]]\nport = 9999\n",
+        )
+        .unwrap();
+        let settings = Settings::new(&loaded);
+        let preset = |port: u16| {
+            settings
+                .tcp
+                .iter()
+                .find(|p| p.port == port)
+                .and_then(|p| p.preset.as_ref())
+                .map(|p| p.name.clone())
+        };
+        assert_eq!(preset(943).as_deref(), Some(presets::for_port(443)));
+        assert_eq!(preset(9999).as_deref(), Some("generic"));
+        // Behind the catch-all, by the original port.
+        assert_eq!(
+            settings.preset_for(922).map(|p| p.name.clone()).as_deref(),
+            Some(presets::for_port(22))
+        );
+        assert_ne!(presets::for_port(22), "generic");
+        assert_ne!(presets::for_port(443), "generic");
     }
 }

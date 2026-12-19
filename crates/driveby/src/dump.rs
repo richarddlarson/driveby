@@ -141,6 +141,19 @@ pub fn run(config: &Config, options: &Options<'_>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Whether `event` matches the filter. Rules name the public port of a forwarded one (D-078).
+fn matches(
+    node: &crate::rules::engine::Node,
+    forwards: Option<&crate::lan::Forwards>,
+    event: &Event,
+) -> bool {
+    match (event, crate::lan::port_of(forwards, event)) {
+        (Event::Conn(c), Some(p)) => node.eval(&analyze::conn_to(c, p).fields, &c.rx.0),
+        (Event::Dgram(d), Some(p)) => node.eval(&analyze::dgram_to(d, p).fields, &d.data.0),
+        _ => false,
+    }
+}
+
 fn dump(
     config: &Config,
     (start, end): (u64, u64),
@@ -151,6 +164,7 @@ fn dump(
     tally: &mut Tally,
 ) -> io::Result<()> {
     let data_dir = &config.storage.data_dir;
+    let forwards = crate::lan::Forwards::from_config(&config.network);
     let in_context = |what: &str, e: io::Error| {
         let hint = if e.kind() == io::ErrorKind::PermissionDenied {
             " (run it as the driveby user, or root)"
@@ -211,11 +225,7 @@ fn dump(
                     continue;
                 }
                 if let Some(node) = filter {
-                    let matched = match &event {
-                        Event::Conn(c) => node.eval(&analyze::conn(c).fields, &c.rx.0),
-                        Event::Dgram(d) => node.eval(&analyze::dgram(d).fields, &d.data.0),
-                        _ => false,
-                    };
+                    let matched = matches(node, forwards.as_ref(), &event);
                     if !matched {
                         continue;
                     }

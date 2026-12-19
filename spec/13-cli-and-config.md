@@ -156,6 +156,10 @@ context = "internet"                 # internet | forwarded | lan (D-011)
 # [[network.host]]
 # name = "printer"
 # mac = "00:11:22:33:44:55"           # or address = "192.168.1.20"
+# [[network.forward]]                 # a router's port forward (D-078)
+# public = 22                         # on the router; a range: "10000-10100"
+# local = 922                         # on this machine; as many ports as public
+# protocol = "tcp"                    # tcp | udp | both
 
 [storage]
 data_dir = "/var/lib/driveby"
@@ -273,6 +277,9 @@ instructions of the capture's kernel filter, D-059); a resolver that is `system`
 public resolver's address when `ptr` is on (D-063); a warning for
 `all-ports-and-capture` in `forwarded` context; the viewer's port not recorded (R-017); publishing
 destinations that rsync or git could take for an option or another transport, and key paths that
-aren't plain (R-017, D-075). Checked where they are used, later: key files existing with mode `0600` or `0640` and the right owner, and
+aren't plain (R-017, D-075); at most 256 `[[network.forward]]` entries, each mapping as many public
+ports as local ones, no local or public port forwarded twice for one transport, and the catch-all
+port not a forward's local port; warnings for forwards in `internet` context and for local ports
+that are excluded or not in `[[listen.port]]` (D-078). Checked where they are used, later: key files existing with mode `0600` or `0640` and the right owner, and
 the time zone known (R-010, R-016); the TLS key readable only by `driveby-sensor` (the listener, at
 start).

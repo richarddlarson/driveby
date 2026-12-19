@@ -70,7 +70,9 @@ Sections, in order; each can be collapsed, and each summary links to the detail 
     outside-in traffic (spec 11 §8). As built (R-019, D-077): it comes right after the overview
     in LAN context. In the other contexts a "Network" section near the end shows sources that
     can't be real on the internet, and in `forwarded` a note at the top tells when the router
-    rewrites sources.
+    rewrites sources. With `[[network.forward]]` set, both list the router's port forwards once,
+    with their arrivals; every port elsewhere in the report is the public one (D-078). Published
+    copies say there are forwards and leave the local ports out.
 13. **Request viewer.** Any record can be opened: decoded fields, headers, and the raw bytes as an
     escaped text view and a hex view, never rendered.
 14. **Health.** Sensor uptime and gaps, drops by reason, kernel capture drops, parse errors, feed

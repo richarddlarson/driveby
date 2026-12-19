@@ -254,6 +254,97 @@ impl fmt::Display for IpRange {
     }
 }
 
+/// A port or a range of ports, as a router's port-forwarding page writes them: `22` or
+/// `"10000-10100"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(try_from = "PortText", into = "PortText")]
+pub struct PortSpan {
+    /// The first port.
+    pub first: u16,
+    /// The last port (the first, for one port).
+    pub last: u16,
+}
+
+impl PortSpan {
+    /// How many ports the span covers.
+    pub fn len(&self) -> u32 {
+        u32::from(self.last) - u32::from(self.first) + 1
+    }
+
+    /// Never true: a span covers at least one port.
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+
+    /// Whether the span covers `port`.
+    pub fn contains(&self, port: u16) -> bool {
+        (self.first..=self.last).contains(&port)
+    }
+
+    /// Whether two spans share a port.
+    pub fn overlaps(&self, other: &PortSpan) -> bool {
+        self.first <= other.last && other.first <= self.last
+    }
+}
+
+/// How a [`PortSpan`] is written: a number, or text for a range.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum PortText {
+    One(u16),
+    Range(String),
+}
+
+impl TryFrom<PortText> for PortSpan {
+    type Error = String;
+    fn try_from(text: PortText) -> Result<Self, String> {
+        match text {
+            PortText::One(port) => Ok(PortSpan {
+                first: port,
+                last: port,
+            }),
+            PortText::Range(text) => {
+                let invalid =
+                    || format!("{text:?} is not a port or a range such as \"10000-10100\"");
+                let number = |t: &str| {
+                    if t.is_empty() || t.len() > 5 || !t.bytes().all(|b| b.is_ascii_digit()) {
+                        return Err(invalid());
+                    }
+                    t.parse::<u16>().map_err(|_| invalid())
+                };
+                let (a, b) = text.split_once('-').unwrap_or((&text, &text));
+                let (first, last) = (number(a)?, number(b)?);
+                if first > last {
+                    return Err(format!(
+                        "{text:?}: the range's first port is after its last"
+                    ));
+                }
+                Ok(PortSpan { first, last })
+            }
+        }
+    }
+}
+
+impl From<PortSpan> for PortText {
+    fn from(span: PortSpan) -> PortText {
+        if span.first == span.last {
+            PortText::One(span.first)
+        } else {
+            PortText::Range(span.to_string())
+        }
+    }
+}
+
+impl fmt::Display for PortSpan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.first == self.last {
+            write!(f, "{}", self.first)
+        } else {
+            write!(f, "{}-{}", self.first, self.last)
+        }
+    }
+}
+
 impl fmt::Display for DiskAmount {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -294,6 +385,46 @@ fn split_number(text: &str) -> (&str, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn port_spans() {
+        #[derive(Deserialize)]
+        struct T {
+            p: PortSpan,
+        }
+        let read = |text: &str| toml::from_str::<T>(&format!("p = {text}")).map(|t| t.p);
+        assert_eq!(
+            read("22").unwrap(),
+            PortSpan {
+                first: 22,
+                last: 22
+            }
+        );
+        let range = read("\"10000-10100\"").unwrap();
+        assert_eq!((range.first, range.last, range.len()), (10000, 10100, 101));
+        assert_eq!(range.to_string(), "10000-10100");
+        assert!(range.contains(10050) && !range.contains(9999));
+        assert!(range.overlaps(&PortSpan {
+            first: 10100,
+            last: 10200
+        }));
+        assert!(!range.overlaps(&PortSpan {
+            first: 10101,
+            last: 10200
+        }));
+        assert_eq!(read("\"443\"").unwrap().to_string(), "443");
+        for bad in [
+            "\"9-1\"",
+            "\"1-\"",
+            "\"a-b\"",
+            "\"1-70000\"",
+            "\" 1-2\"",
+            "70000",
+            "-1",
+        ] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn sizes() {

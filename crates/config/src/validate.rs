@@ -73,10 +73,14 @@ const GIB: u64 = 1 << 30;
 /// The most `exclude_ports` and `exclude_sources` entries (D-059).
 pub const MAX_EXCLUSIONS: usize = 64;
 
+/// The most `[[network.forward]]` entries: more than any router's port-forwarding page holds.
+pub const MAX_FORWARDS: usize = 256;
+
 /// Every problem with `config`, errors and warnings, in the order of the file's sections.
 pub fn validate(config: &Config) -> Vec<Problem> {
     let mut p = Problems(Vec::new());
     sensor(config, &mut p);
+    forwards(config, &mut p);
     storage(config, &mut p);
     listen(config, &mut p);
     capture(config, &mut p);
@@ -141,6 +145,119 @@ fn sensor(config: &Config, p: &mut Problems) {
                 );
             }
         }
+    }
+}
+
+/// `[[network.forward]]` (D-078): each forward maps as many public ports as local ones, and no
+/// local port can be reached two ways (the reporter couldn't tell which public port was used).
+fn forwards(config: &Config, p: &mut Problems) {
+    let forwards = &config.network.forward;
+    if forwards.is_empty() {
+        return;
+    }
+    if forwards.len() > MAX_FORWARDS {
+        p.error(
+            "network.forward",
+            format!("at most {MAX_FORWARDS} entries ({} given)", forwards.len()),
+        );
+        return;
+    }
+    if config.network.context == Context::Internet {
+        p.warn(
+            "network.forward",
+            "nothing is forwarded on the internet: set network.context to forwarded or lan",
+        );
+    }
+    let listened = |udp: bool, port: u16| {
+        config
+            .listen
+            .port
+            .iter()
+            .any(|l| l.port == port && (l.protocol == Protocol::Udp) == udp)
+    };
+    for (i, f) in forwards.iter().enumerate() {
+        let key = format!("network.forward[{i}]");
+        if f.public.first == 0 || f.local.first == 0 {
+            p.error(&key, "port 0 is not a port");
+            continue;
+        }
+        if f.public.len() != f.local.len() {
+            p.error(
+                &key,
+                format!(
+                    "public covers {} ports and local {}: use as many of each",
+                    f.public.len(),
+                    f.local.len()
+                ),
+            );
+            continue;
+        }
+        for (j, earlier) in forwards.iter().enumerate().take(i) {
+            let shared = [false, true]
+                .into_iter()
+                .any(|udp| f.carries(udp) && earlier.carries(udp));
+            if !shared {
+                continue;
+            }
+            if f.local.overlaps(&earlier.local) {
+                p.error(
+                    format!("{key}.local"),
+                    format!("network.forward[{j}] forwards to the same local port"),
+                );
+            }
+            if f.public.overlaps(&earlier.public) {
+                p.error(
+                    format!("{key}.public"),
+                    format!("network.forward[{j}] forwards the same public port"),
+                );
+            }
+        }
+        forward_reach(config, f, &key, &listened, p);
+    }
+}
+
+/// Whether anything records a forward's local ports.
+fn forward_reach(
+    config: &Config,
+    f: &crate::file::Forward,
+    key: &str,
+    listened: &dyn Fn(bool, u16) -> bool,
+    p: &mut Problems,
+) {
+    let level = config.sensor.capture_level;
+    if let Some(port) =
+        (f.local.first..=f.local.last).find(|l| config.sensor.exclude_ports.contains(l))
+    {
+        p.warn(
+            format!("{key}.local"),
+            format!("port {port} is in sensor.exclude_ports, so nothing records it"),
+        );
+    }
+    if level == CaptureLevel::AllPortsAndCapture
+        && f.local.contains(config.listen.catch_all.port)
+        && f.carries(false)
+    {
+        p.error(
+            format!("{key}.local"),
+            "this is the catch-all port (listen.catch_all.port)",
+        );
+    }
+    for (udp, name) in [(false, "tcp"), (true, "udp")] {
+        if !f.carries(udp) || (!udp && level == CaptureLevel::AllPortsAndCapture) {
+            continue;
+        }
+        let Some(port) = (f.local.first..=f.local.last).find(|&l| !listened(udp, l)) else {
+            continue;
+        };
+        let what = match (level, udp) {
+            (CaptureLevel::PortsOnly, _) => "so nothing records it",
+            (_, false) => "so only the capture records it, without its payload",
+            (_, true) => "so only the capture records it, the first 256 bytes",
+        };
+        p.warn(
+            format!("{key}.local"),
+            format!("{name} port {port} isn't in [[listen.port]], {what}"),
+        );
     }
 }
 
@@ -888,6 +1005,59 @@ mod tests {
                 .iter()
                 .any(|f| f.starts_with("error: listen.max_connections:")),
             "{found:?}"
+        );
+    }
+
+    #[test]
+    fn port_forwards() {
+        let found = problems(
+            r#"[network]
+               context = "forwarded"
+               [[network.forward]]
+               public = 22
+               local = 922
+               [[network.forward]]
+               public = 80
+               local = 980
+               [[network.forward]]
+               public = 8080
+               local = 980
+               [[network.forward]]
+               public = "10000-10010"
+               local = "20000-20005"
+               [[network.forward]]
+               public = 53
+               local = 953
+               protocol = "udp"
+               [[network.forward]]
+               public = 443
+               local = 0
+               [[listen.port]]
+               port = 922
+               [[listen.port]]
+               port = 980"#,
+        );
+        assert_eq!(
+            found,
+            [
+                "error: network.forward[2].local: network.forward[1] forwards to the same local port",
+                "error: network.forward[3]: public covers 11 ports and local 6: use as many of each",
+                "warning: network.forward[4].local: udp port 953 isn't in [[listen.port]], so only the capture records it, the first 256 bytes",
+                "error: network.forward[5]: port 0 is not a port",
+            ],
+        );
+        let found = problems(
+            "[sensor]\ncapture_level = \"ports-only\"\n[[network.forward]]\npublic = 22\nlocal = 22\n\
+             protocol = \"both\"\n",
+        );
+        assert_eq!(
+            found,
+            [
+                "warning: network.forward: nothing is forwarded on the internet: set network.context to forwarded or lan",
+                "warning: network.forward[0].local: port 22 is in sensor.exclude_ports, so nothing records it",
+                "warning: network.forward[0].local: tcp port 22 isn't in [[listen.port]], so nothing records it",
+                "warning: network.forward[0].local: udp port 22 isn't in [[listen.port]], so nothing records it",
+            ],
         );
     }
 

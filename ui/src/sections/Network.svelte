@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Where the sensor sits, and what that makes of its sources (spec 07 §5, spec 11 §8, R-019).
+  // Where the sensor sits, and what that makes of its sources (spec 07 §5, spec 11 §8, R-019);
+  // the router's port forwards (D-078).
   import DataTable from '../components/DataTable.svelte';
   import Section from '../components/Section.svelte';
   import { countryName } from '../lib/charts';
-  import type { Chatter, LanHost, ReportData, Source } from '../lib/data';
+  import type { Chatter, Forward, LanHost, ReportData, Source } from '../lib/data';
   import { count } from '../lib/format';
   import { ui } from '../lib/state.svelte';
   import type { Column } from '../lib/table';
@@ -48,10 +49,43 @@
     { label: 'First', value: (c) => c.first, kind: 'time' },
     { label: 'Last', value: (c) => c.last, kind: 'time' },
   ];
+  const forwardColumns: Column<Forward>[] = [
+    { label: 'Public port', value: (f) => f.public, kind: 'code', about: 'On the router' },
+    { label: 'Local port', value: (f) => f.local, kind: 'code', about: 'On the sensor' },
+    { label: 'Protocol', value: (f) => f.protocol.toUpperCase().replace('+', ' and ') },
+    { label: 'Records', value: (f) => f.count, kind: 'num' },
+  ];
+  const forwards = $derived(net.forwards);
   const raised = $derived(lan ? lan.hosts.filter((h) => h.flags.length > 0).length : 0);
 </script>
 
-{#if lan || net.snat || net.classes.length > 0}
+{#snippet forwardCard()}
+  {#if forwards}
+    <div class="card">
+      <h3>Port forwards</h3>
+      {#if forwards.left_out}
+        <p class="muted small">
+          The router forwards ports to the sensor. Ports in this report are the public ones; which
+          local port each arrives at is left out of published copies.
+        </p>
+      {:else}
+        <p class="muted small">
+          The router forwards these ports to the sensor. Traffic that came through a forward is
+          reported at its public port.
+        </p>
+        <DataTable
+          rows={forwards.rows}
+          columns={forwardColumns}
+          caption="Port forwards"
+          name="forwards"
+          timeZone={data.time_zone}
+        />
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#if lan || net.snat || net.classes.length > 0 || forwards}
   <Section
     id="network"
     title={lan ? 'The LAN' : 'Network'}
@@ -98,6 +132,7 @@
           />
         </div>
       {/if}
+      {@render forwardCard()}
       {#if lan.left_out}
         <p class="muted">The LAN's hosts and their chatter are left out of published copies.</p>
       {:else}
@@ -134,6 +169,8 @@
           </div>
         {/if}
       {/if}
+    {:else}
+      {@render forwardCard()}
     {/if}
     {#if net.snat}
       <div class="card">

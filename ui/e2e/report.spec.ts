@@ -261,6 +261,9 @@ test('inside a LAN, traffic from outside comes first and lateral movement is rai
   await expect(lan).toContainText('printer');
   await expect(lan).toContainText('Raspberry Pi Foundation');
   await expect(lan).toContainText('mDNS');
+  // The router's forward of 22 to 922 (D-078), with the one arrival through it.
+  const forwards = lan.getByRole('table', { name: 'Port forwards' });
+  await expect(forwards.getByRole('row').nth(1)).toContainText(/22\s*922\s*TCP\s*1/);
   // A host's name is the owner's, but it is shown as text like everything else.
   await expect(lan).toContainText('<img src=x onerror=__drivebyCanary()>');
   // The section comes before the timeline.

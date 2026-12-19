@@ -126,6 +126,18 @@ export interface Network {
     vendors: boolean;
     left_out: boolean;
   } | null;
+  /** The router's port forwards and what came through each (D-078). */
+  forwards: { rows: Forward[]; left_out: boolean } | null;
+}
+
+/** A port forward on the router in front of the sensor (D-078). */
+export interface Forward {
+  /** `tcp`, `udp`, or `tcp+udp`. */
+  protocol: string;
+  /** A port or a range. */
+  public: string;
+  local: string;
+  count: number;
 }
 
 export interface Sample {
@@ -599,12 +611,13 @@ function previous(value: unknown): Previous | null {
 
 function network(value: unknown): Network {
   if (value === undefined || value === null) {
-    return { context: 'internet', classes: [], snat: null, lan: null };
+    return { context: 'internet', classes: [], snat: null, lan: null, forwards: null };
   }
   const n = rec(value);
   const context = n.context === 'forwarded' || n.context === 'lan' ? n.context : 'internet';
   const snat = n.snat === undefined || n.snat === null ? null : rec(n.snat);
   const lan = n.lan === undefined || n.lan === null ? null : rec(n.lan);
+  const forwards = n.forwards === undefined || n.forwards === null ? null : rec(n.forwards);
   return {
     context,
     classes: each(n.classes, (c) => {
@@ -642,6 +655,18 @@ function network(value: unknown): Network {
       }),
       vendors: lan.vendors === true,
       left_out: lan.left_out === true,
+    },
+    forwards: forwards && {
+      rows: each(forwards.rows, (value) => {
+        const f = rec(value);
+        return {
+          protocol: str(f.protocol),
+          public: str(f.public),
+          local: str(f.local),
+          count: num(f.count),
+        };
+      }),
+      left_out: forwards.left_out === true,
     },
   };
 }
