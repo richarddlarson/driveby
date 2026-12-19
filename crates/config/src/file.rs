@@ -433,6 +433,10 @@ pub struct Keys {
 /// `[lookups]` (spec 10 §4).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent on/off setting, written as true or false in the file"
+)]
 pub struct LookupsConfig {
     /// RDAP lookups through the registries.
     pub rdap: bool,
@@ -440,6 +444,9 @@ pub struct LookupsConfig {
     pub cymru: bool,
     /// Shodan's InternetDB.
     pub shodan_internetdb: bool,
+    /// Reverse DNS (PTR) lookups of sources, shown as claimed names (D-063). Needs `resolver` to be
+    /// a public resolver's address.
+    pub ptr: bool,
     /// The resolver: `system` or an address.
     pub resolver: String,
     /// The most sources looked up per day.
@@ -454,6 +461,7 @@ impl Default for LookupsConfig {
             rdap: true,
             cymru: false,
             shodan_internetdb: false,
+            ptr: false,
             resolver: "system".to_owned(),
             top_sources_per_day: 500,
             keys: Keys::default(),
@@ -484,6 +492,12 @@ pub struct PublishConfig {
     pub target: PublishTarget,
     /// Whether published reports hide the sensor's own address.
     pub redact_sensor: bool,
+    /// How published reports show source addresses (D-066).
+    pub source_addresses: AddressDetail,
+    /// Whether published reports show collected credentials.
+    pub credentials: Detail,
+    /// Whether published reports show payloads (always defanged).
+    pub payloads: Detail,
 }
 
 impl Default for PublishConfig {
@@ -491,6 +505,33 @@ impl Default for PublishConfig {
         PublishConfig {
             target: PublishTarget::None,
             redact_sensor: true,
+            source_addresses: AddressDetail::Truncate,
+            credentials: Detail::Hide,
+            payloads: Detail::Show,
         }
     }
+}
+
+/// How a published report shows source addresses (D-066).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AddressDetail {
+    /// Whole addresses.
+    Full,
+    /// IPv4 to its /24, IPv6 to its /48.
+    #[default]
+    Truncate,
+    /// No addresses, only counts and networks.
+    Hide,
+}
+
+/// Whether a published report shows something (D-066).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    /// Shown.
+    Show,
+    /// Left out.
+    #[default]
+    Hide,
 }

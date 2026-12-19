@@ -1,7 +1,7 @@
 # 10 — Enrichment: Data Feeds, Keyed Services, Active Lookups, and Egress
 
-Decisions: D-006 (data downloaded at runtime), D-014 (sources), D-028 (egress control). Licenses and
-attribution: spec 15 §3. Open question: Q1 (reverse DNS).
+Decisions: D-006 (data downloaded at runtime), D-014 (sources), D-028 (egress control), D-063
+(reverse DNS). Licenses and attribution: spec 15 §3.
 
 ## 1. Principles
 1. **Offline first.** Every lookup that can be done against a downloaded dataset is done locally,
@@ -78,8 +78,11 @@ diaries on enriching Cowrie logs; GreyNoise's enrichment documentation). Spamhau
 refuse queries from public resolvers, so DriveBy uses the downloadable DROP lists instead. VirusTotal
 and Spur may be added later as keyed sources (R-026).
 
-**Not done:** reverse DNS (PTR) lookups wait for Q1, because the reverse zone's name servers are often
-run by the sender's network. No forward DNS lookup of any name found in traffic, ever (§5).
+**Reverse DNS (D-063, R-036):** off by default (`[lookups] ptr`). When on, PTR queries go only
+through a public resolver (`config check` refuses `system` and private addresses), because the
+reverse zone's name servers are often run by the sender's network and could otherwise see the
+sensor's own address. Answers are shown as **claimed names**, never verified by a forward lookup.
+No forward DNS lookup of any name found in traffic, ever (§5).
 
 **Cache.** `cache/<lookup>/` stores answers keyed by network (RDAP, Cymru) or address (others) with
 their time; entries expire per source (RDAP 30 days, reputation 1 day). The cache never stores keys.

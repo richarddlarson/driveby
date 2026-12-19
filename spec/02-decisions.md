@@ -84,6 +84,13 @@ Template:
 - [D-060](#d-060--all-ports-mode-as-built-the-table-its-guards-and-its-unit) All-ports mode as built: the table, its guards, and its unit
 - [D-061](#d-061--the-driveby-commands-first-commands-as-built-init-config-status-dump) The `driveby` command's first commands as built: init, config, status, dump
 - [D-062](#d-062--sealing-summaries-and-rollups-as-built) Sealing, summaries, and rollups as built
+- [D-063](#d-063--reverse-dns-opt-in-through-a-public-resolver-as-claimed-names-q1) Reverse DNS: opt-in, through a public resolver, as claimed names (Q1)
+- [D-064](#d-064--sharing-data-with-the-community-opt-in-later-q2) Sharing data with the community: opt-in, later (Q2)
+- [D-065](#d-065--emulators-ssh-and-telnet-first-logins-fail-a-fake-shell-is-an-option-q3) Emulators: SSH and Telnet first; logins fail, a fake shell is an option (Q3)
+- [D-066](#d-066--what-published-reports-show-configurable-redacted-by-default-q4) What published reports show: configurable, redacted by default (Q4)
+- [D-067](#d-067--32-bit-arm-not-until-someone-asks-q5) 32-bit ARM: not until someone asks (Q5)
+- [D-068](#d-068--no-apt-repository-yet-q6) No apt repository yet (Q6)
+- [D-069](#d-069--a-project-website-later-with-the-demo-report-q7) A project website later, with the demo report (Q7)
 <!-- index:end -->
 
 ---
@@ -112,11 +119,11 @@ Template:
 
 ## D-003 — Linux only, x86_64 and ARM64
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: DriveBy runs on Linux 5.10 or later on x86_64 and ARM64 (aarch64). Tested
   distributions: Debian 12 and 13, Ubuntu 22.04 and 24.04, and 64-bit Raspberry Pi OS (Bookworm or
   later). Landlock (Linux 5.13+) is used when the kernel has it; on older kernels the sensors log a
-  warning and rely on the other layers (D-027). 32-bit ARM is not supported for now (Q5).
+  warning and rely on the other layers (D-027). 32-bit ARM is not supported until someone asks (D-067).
 - Why: The brief asks for a Linux-compatible stack; the owner chose VPS, container, and Raspberry Pi
   deployments (D-012). 5.10 is the oldest long-term kernel still widely deployed.
 
@@ -156,7 +163,7 @@ Template:
 
 ## D-007 — A monorepo: a Cargo workspace and a TypeScript report UI
 - Date: 2026-12-18
-- Status: Accepted (structure: the owner's brief and choice; the layout: Proposed)
+- Status: Accepted (structure: the owner's brief and choice; the layout: the owner, 2026-12-19)
 - Decision: One repository holds every part: the Cargo workspace under `crates/` (one crate per
   program plus shared libraries, spec 05 §1), the report UI under `ui/` (a TypeScript app built into
   static assets), the classification rule pack under `rules/`, deployment files under `deploy/`,
@@ -193,7 +200,7 @@ Template:
 
 ## D-010 — Response modes per port; banner by default; never answer UDP
 - Date: 2026-12-18
-- Status: Accepted (the modes and the default); Proposed (never answering UDP)
+- Status: Accepted (the modes and the default; never answering UDP: the owner, 2026-12-19)
 - Decision: Each port has a response mode (spec 06 §3): `banner` (**default**): fixed, configured
   bytes only (a banner sent if the client stays silent, a fixed reply after a request), and TLS
   handshakes completed with a self-signed certificate so the request inside is recorded; `silent`:
@@ -244,7 +251,7 @@ Template:
      the five regional internet registries, Team Cymru's IP-to-ASN DNS service, and reputation APIs
      of established third parties. Never anything that reaches infrastructure the traffic names or
      controls (D-028).
-  Reverse DNS (PTR) lookups are not done until Q1 is answered.
+  Reverse DNS (PTR) lookups are opt-in, through a public resolver, as claimed names (D-063).
 - Why: The owner chose the first two and, for active lookups: "If available, active lookups using
   source tools that the original senders don't control, such as public DNS services, known-safe
   WHOIS services, etc. Do some research to see what other security tools may use if possible. We
@@ -253,7 +260,7 @@ Template:
   commonly use RIR RDAP/WHOIS, Team Cymru IP-to-ASN, GreyNoise, AbuseIPDB, Shodan InternetDB,
   URLhaus and ThreatFox, and VirusTotal for file hashes. A PTR query, even through a public
   resolver, is answered by the reverse zone's own name servers, which the sender's network often
-  runs; that is why it waits for the owner (Q1).
+  runs; that is why it waited for the owner (Q1, answered by D-063).
 
 ## D-015 — Keep raw data forever within a disk budget; segment length configurable
 - Date: 2026-12-18
@@ -269,7 +276,7 @@ Template:
 
 ## D-016 — Record format: JSON Lines with the raw bytes
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The listener and emulator write **JSON Lines**: one JSON object per event, with a
   schema version, an event type, and the raw received bytes in base64 (spec 09 §2). The capture
   process writes **pcapng** (D-024). The record format lives in the `driveby-record` crate, used by
@@ -282,7 +289,7 @@ Template:
 
 ## D-017 — The folder schema
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: All data lives under one data folder (default `/var/lib/driveby`), partitioned by sensor
   and UTC time: `raw/<sensor>/<YYYY>/<MM>/<DD>/<HH>/<start>_<length>_<source>.<ext>`, with
   summaries, rollups, state, feeds, and reports beside it (spec 09 §3). Every file's name carries
@@ -295,7 +302,7 @@ Template:
 
 ## D-018 — Sealing and compression happen in the reporter
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: A sensor writes each segment to a `.part` file and renames it when the segment closes.
   The reporter (`driveby seal`) compresses closed segments with zstd (level 9), checks the
   compressed copy reads back identically, then deletes the uncompressed file (spec 09 §5).
@@ -304,7 +311,7 @@ Template:
 
 ## D-019 — Summaries: enriched once, mergeable, rebuildable
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The reporter turns each sealed segment into a **summary**: enriched with the datasets
   current at sealing time, classified, and reduced to mergeable counters (counts by dimension with
   a bounded top-K, HyperLogLog distinct counts, per-minute time series, and a bounded sample of full
@@ -316,7 +323,7 @@ Template:
 
 ## D-020 — Report periods
 - Date: 2026-12-18
-- Status: Proposed (the brief's increments are Accepted)
+- Status: Accepted (the brief's increments; the rest: the owner, 2026-12-19)
 - Decision: Four kinds of report (spec 12 §2): **run** reports (the time since the last run; by
   default every segment), **calendar** reports (closed periods aligned to the report time zone:
   15 and 30 minutes, 1, 2, 3, 4, 6, and 12 hours, day, ISO week, month, quarter, and year; which
@@ -329,7 +336,7 @@ Template:
 
 ## D-021 — Reports are static, offline, and safe
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Each report is one HTML file with its data embedded as JSON in a non-executing
   `<script type="application/json">` element (with `<`, `>`, `&`, U+2028, and U+2029 escaped), and
   the app's script and styles in a shared, content-hashed `assets/` folder. No report ever loads
@@ -342,7 +349,7 @@ Template:
 
 ## D-022 — Report UI: TypeScript, Svelte, ECharts, Vite; built bundle committed
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The report UI is a TypeScript app built with Vite, using Svelte 5 (MIT) for the
   interface and Apache ECharts (Apache-2.0) for charts and the world map, with country shapes from
   Natural Earth (public domain). Svelte's `{@html}` is forbidden by a lint rule. The built bundle
@@ -356,7 +363,7 @@ Template:
 
 ## D-023 — Listener internals: tokio, rustls, and hard limits
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: `driveby-listen` uses `tokio` (async I/O on one or a few threads), `rustls` with the
   `ring` crypto provider for TLS termination, and hard limits on everything an attacker controls:
   connections in total and per source, accept rate per source, bytes kept per connection, total
@@ -368,7 +375,7 @@ Template:
 
 ## D-024 — Packet capture: AF_PACKET, a kernel filter, pcapng, no parsing
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: `driveby-capture` opens an `AF_PACKET` socket, attaches a classic BPF filter built by
   DriveBy's own small filter builder (incoming packets only, excluding administration ports and the
   box's own outbound traffic), and writes the packets, truncated to a snap length (default 256
@@ -380,7 +387,7 @@ Template:
 
 ## D-025 — All-ports mode: nftables redirect and `SO_ORIGINAL_DST`
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: In `all-ports-and-capture`, an nftables table owned by DriveBy (`inet driveby`) redirects
   new inbound TCP connections on every port except the configured listening ports and the excluded
   administration ports to one catch-all port of the listener, which reads each connection's
@@ -392,7 +399,7 @@ Template:
 
 ## D-026 — Emulation runs in its own process
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Low-interaction emulators (login prompts that record credentials and first commands,
   spec 08) live in `driveby-emulate`, a separate program with its own sandbox. A port in `emulate`
   mode is bound by that program, not by the listener. It is built in a later phase (R-025).
@@ -401,7 +408,7 @@ Template:
 
 ## D-027 — Process hardening in depth
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Every sensor: runs as an unprivileged user (`driveby`); binds its ports and opens its
   socket using only the one capability it needs (`CAP_NET_BIND_SERVICE` for the listener and
   emulator, `CAP_NET_RAW` for capture), then drops all capabilities; sets `no_new_privs`; restricts
@@ -415,7 +422,7 @@ Template:
 
 ## D-028 — Egress control in the reporter
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Every network request the reporter makes goes through one module, `egress`, which
   accepts only a `SourceUrl` built from the compiled-in source catalog or the owner's configuration,
   never from traffic data (the type cannot be constructed from a string at run time). HTTPS only,
@@ -428,7 +435,7 @@ Template:
 
 ## D-029 — One TOML configuration file, strictly parsed
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: One file, `/etc/driveby/driveby.toml`, configures every program; each reads only its own
   sections. Unknown keys are errors. `driveby config check` validates it, and every program refuses
   to start with an invalid file. API keys may be placed in separate files readable only by the
@@ -438,7 +445,7 @@ Template:
 
 ## D-030 — Classification: the project's rule pack plus open datasets
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Classification combines the project's own **rule pack** (`rules/*.yaml`, MIT, versioned,
   compiled into the reporter and overridable by files in the data folder) with downloaded open
   datasets: uap-core and crawler user-agent lists, published crawler and cloud IP ranges, known
@@ -450,7 +457,7 @@ Template:
 
 ## D-031 — Suricata as an optional offline analyzer
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: If the owner installs Suricata, the reporter can run it offline (`suricata -r`) over the
   captured pcapng and over pcap files rebuilt from the listener's records, with the ET Open rule
   set, and add its alerts to the summaries. It is optional and comes later (R-028). Suricata and ET
@@ -461,7 +468,7 @@ Template:
 
 ## D-032 — Scheduling: a systemd timer runs `driveby run`
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: A systemd timer (or the container's scheduler loop) runs `driveby run` shortly after
   each segment closes (by default every 5 minutes, 20 seconds after the boundary). `driveby run`
   takes a lock and does, in order: seal, summarize, roll up, report, publish, prune. Feeds update
@@ -472,7 +479,7 @@ Template:
 
 ## D-033 — Supply-chain and repository protection
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: As in tmdu: every GitHub Action pinned to a commit SHA, read-only workflow tokens,
   `cargo deny` (licenses, advisories, bans, sources), Dependabot (Cargo, npm, Actions, Docker),
   CodeQL advanced setup (Rust, JavaScript/TypeScript, Actions, Python), OpenSSF Scorecard,
@@ -492,7 +499,7 @@ Template:
 
 ## D-035 — Developer tasks in `cargo xtask`
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Developer tasks are subcommands of an `xtask` crate: `gate` (the commit gate), `ui`
   (rebuild the report UI bundle), `fixtures` (regenerate test traffic and golden reports), `fuzz`,
   `dist` (release archives and `.deb` packages), `demo` (a sample report from synthetic traffic),
@@ -501,7 +508,7 @@ Template:
 
 ## D-036 — Test strategy
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Unit and property tests; a fuzz target for every parser of outside data (records,
   pcapng, HTTP, TLS, SSH, feeds, configuration); integration tests that run the real sensors on
   local ports and attack them with a hostile-traffic corpus; golden summaries and reports
@@ -513,7 +520,7 @@ Template:
 
 ## D-037 — Release artifacts and versioning
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Each release builds static musl binaries for x86_64 and aarch64, `.deb` packages for
   amd64 and arm64 (with the systemd units and the `driveby` user), tarballs with the same files, a
   multi-architecture OCI image on GitHub Container Registry, `SHA256SUMS`, build-provenance
@@ -533,7 +540,7 @@ Template:
 
 ## D-039 — Traffic data is never interpreted as code or markup
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Traffic data is data everywhere: never put in a shell command, a file path, a format
   string, a regular expression, SQL, HTML, or a terminal without escaping. The reporter's terminal
   output strips control characters and bidirectional overrides; the report UI writes it as text,
@@ -544,7 +551,7 @@ Template:
 
 ## D-040 — Time: UTC on disk, a chosen time zone in reports
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Every timestamp on disk is UTC in microseconds since the Unix epoch; folder and file
   names use UTC. Reports display a configured IANA time zone (default UTC), and calendar periods
   (days, weeks, months) align to that zone, with daylight-saving days handled as 23 or 25 hours.
@@ -553,7 +560,7 @@ Template:
 
 ## D-041 — The report's narrative is built from templates
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The plain-language "tale" at the top of each report is generated by deterministic
   templates from the summary's numbers ("In the 24 hours since…, 4,213 connections arrived from
   1,032 addresses in 71 countries. Most came from research scanners…"). No language model and no
@@ -563,7 +570,7 @@ Template:
 
 ## D-042 — Default ports and banners
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The configuration that `driveby init` writes listens on TCP 21, 23, 25, 80, 443, 445,
   1433, 2323, 3306, 3389, 5432, 5900, 6379, 8080, 8443, and 9200, and UDP 123, 161, 1900, 5060, and
   11211, all in `banner` mode with the presets of spec 06 §4. Port 22 is left out unless the owner
@@ -573,7 +580,7 @@ Template:
 
 ## D-043 — The viewer is Caddy, not DriveBy code
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The optional on-box viewer is Caddy (Apache-2.0), installed by the owner, with a
   configuration DriveBy provides (`deploy/caddy/Caddyfile`): read-only file serving of the reports
   folder on its own port, HTTPS, basic authentication, and security headers (including the CSP of
@@ -583,7 +590,7 @@ Template:
 
 ## D-044 — Node.js pinned, for building the report UI only
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: Building the report UI needs Node.js 24 LTS (pinned in `ui/.node-version` and checked by
   `cargo xtask ui`) and npm with a committed lockfile. Node.js is a development tool only: nothing in
   a DriveBy installation runs it. On the owner's machine it is installed in the owner's account (not
@@ -593,7 +600,7 @@ Template:
 
 ## D-045 — Initial dependency set
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The dependencies listed in spec 05 §6: for the sensors, `serde`, `serde_json`, `toml`,
   `base64`, `tokio`, `rustls` (with `ring`), `rustix`, `landlock`, `seccompiler`, and `rand`; the
   reporter adds `clap`, `jiff`, `zstd`, `maxminddb`, `ipnet`, `regex`, `aho-corasick`, `ureq`,
@@ -605,7 +612,7 @@ Template:
 
 ## D-046 — Two users: sensors write raw data only
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The sensors run as `driveby-sensor`, the reporter as `driveby`. `raw/` is owned by
   `driveby-sensor` with group `driveby` and mode `2770`; everything else in the data folder, the
   API key files, and the reports belong to `driveby`, which the sensors can't read or write. The TLS
@@ -616,7 +623,7 @@ Template:
 
 ## D-047 — Workspace layout, lints, and the release profile
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: The workspace (`Cargo.toml`, members `crates/*` and `xtask`) shares version `0.1.0`,
   edition 2024, `rust-version` 1.100, the MIT license, the repository URL, and `publish = false`.
   Packages are named `driveby-<crate>` (and `driveby` for the reporter); crates in the workspace use
@@ -636,7 +643,7 @@ Template:
 
 ## D-048 — The sensors parse their options with the standard library
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: `driveby-config::sensor_args` parses the sensors' four options (`--config <path>` or
   `--config=<path>`, `--check`, `-V`/`--version`, `-h`/`--help`) with `std` only. `--help` and
   `--version` win wherever they appear; a repeated or unknown option is an error (exit code 2, spec
@@ -647,7 +654,7 @@ Template:
 
 ## D-049 — How the report UI is built
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: `ui/` is an npm package (`driveby-report-ui`, private) built by Vite in library mode
   into exactly two files: `dist/app.js`, one classic (IIFE) script, and `dist/app.css`. The reporter
   content-hashes their names when it writes them beside the reports (spec 12 §4). Runtime
@@ -667,7 +674,7 @@ Template:
 
 ## D-050 — `cargo xtask gate` and `cargo xtask ui`
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: `cargo xtask gate` runs the commit gate of spec 04 in order, stopping at the first
   failure, then the UI checks when `ui/` differs from `origin/main` (committed or not; when git
   can't tell, they run), or always with `--ui`. `cargo xtask ui` runs the UI checks and rebuilds
@@ -682,7 +689,7 @@ Template:
 
 ## D-051 — Node.js on the owner's machine
 - Date: 2026-12-18
-- Status: Accepted (the owner asked for it; the method is Proposed)
+- Status: Accepted (the owner asked for it; the method: the owner, 2026-12-19)
 - Decision: Node.js 24 LTS (v24.24.0, with npm 11.21.3) is installed in the owner's account from
   the official `nodejs.org` tarball, checked against the release's `SHASUMS256.txt`, unpacked to
   `~/.local/opt/node-v24.24.0-linux-x64/`, with `node`, `npm`, and `npx` linked into `~/.local/bin`
@@ -692,7 +699,7 @@ Template:
 
 ## D-052 — Continuous integration on Linux x86_64 and ARM64
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision: `.github/workflows/ci.yml` runs on every pull request, on `main`, and by hand, with three
   jobs whose names are the required checks of spec 04: **`Check (format, policy, UI)`** (`cargo fmt
   --check`, `cargo deny check` with `cargo-deny` 0.22.3 built from source, Node.js from
@@ -1040,3 +1047,80 @@ Template:
   sketches of precision 14 would take 16 KiB each, too much at 50,000 keys on a Raspberry Pi.
   Hashing sealed files as they are read catches tampering without re-reading years of data on every
   run.
+
+## D-063 — Reverse DNS: opt-in, through a public resolver, as claimed names (Q1)
+- Date: 2026-12-19
+- Status: Accepted (the owner's answer to Q1)
+- Decision: `[lookups] ptr` (default `false`) turns on reverse DNS (PTR) lookups of source
+  addresses. They are allowed only through a public resolver: with `ptr` on, `lookups.resolver`
+  must be the address of a public, routable resolver (for example `9.9.9.9`), not `system` and not
+  a private, shared, loopback, link-local, unique-local, or documentation address; `config check`
+  refuses anything else. Names are shown as **claimed names**, never as facts: whoever runs an
+  address's reverse zone can answer with any name, and DriveBy never looks up a name it receives
+  (no forward confirmation, D-028). Lookups share `top_sources_per_day` and the cache with the
+  other active lookups. Built with R-036.
+- Why: The owner chose this over never and over known ranges only. A host name is often the best
+  clue to a sender, so it is worth having when the owner asks for it. A query from this machine, or
+  from a LAN resolver that recurses itself, would reach the sender's name servers from the sensor's
+  own address; a public resolver hides that, and calling the answer a claim keeps a hostile name
+  from being taken at its word.
+
+## D-064 — Sharing data with the community: opt-in, later (Q2)
+- Date: 2026-12-19
+- Status: Accepted (the owner's answer to Q2)
+- Decision: DriveBy may offer submission to community projects (DShield, AbuseIPDB, GreyNoise),
+  built as R-035. It is off by default; each destination is enabled on its own; the configuration
+  and the documentation say exactly what each one is sent. Until then, nothing DriveBy records
+  leaves the machine except in the reports the owner publishes.
+- Why: The owner's choice. Contributing can unlock better free data, but it changes DriveBy's
+  privacy promise, so it must be the owner's explicit act for each destination.
+
+## D-065 — Emulators: SSH and Telnet first; logins fail, a fake shell is an option (Q3)
+- Date: 2026-12-19
+- Status: Accepted (the owner's answer to Q3)
+- Decision: The first emulators (R-025) are SSH and Telnet login prompts, recording usernames,
+  passwords, offered keys, and client fingerprints. By default every login fails. A fake shell is
+  an option, **disabled by default**, per emulator: when the owner turns it on, some logins succeed
+  into a shell that answers from a fixed table and records the first commands (within the limits
+  of spec 08 §2), and never runs, opens, or fetches anything. HTTP authentication and Redis/MySQL
+  handshakes stay candidates for later.
+- Why: The owner's choice. Failing logins get the credentials, which are most of the value, with
+  the least code facing attackers; the shell gives richer data for owners who want it, at their
+  explicit choice.
+
+## D-066 — What published reports show: configurable, redacted by default (Q4)
+- Date: 2026-12-19
+- Status: Accepted (the owner's answer to Q4)
+- Decision: Local reports show everything. Published reports follow `[publish]` settings, one per
+  item: `source_addresses` (`truncate` by default: IPv4 to its /24, IPv6 to its /48; or `full`, or
+  `hide`), `credentials` (`hide` by default, or `show`), and `payloads` (`show` by default, always
+  defanged, or `hide`). The sensor's own address is redacted as before (`redact_sensor`). The
+  report is redacted when it is built for publishing, so a published copy never carries what it
+  hides (R-017).
+- Why: The owner chose per-item settings with redacted defaults. Published reports list other
+  people's addresses (many are compromised home routers) and may hold real leaked passwords;
+  truncating and hiding by default keeps the useful picture (networks, patterns, payloads) without
+  naming individual machines or repeating credentials.
+
+## D-067 — 32-bit ARM: not until someone asks (Q5)
+- Date: 2026-12-19
+- Status: Accepted (the owner's answer to Q5)
+- Decision: DriveBy builds and tests x86_64 and ARM64 only (D-003). armv7 is added if a user
+  needs it.
+- Why: Each target adds a build and a test run to every change and release; 64-bit Raspberry Pi OS
+  covers current Pi models.
+
+## D-068 — No apt repository yet (Q6)
+- Date: 2026-12-19
+- Status: Accepted (the owner's answer to Q6)
+- Decision: Releases ship `.deb` files on the GitHub release page and the container image
+  (spec 16 §1). An apt repository is added once users want unattended upgrades.
+- Why: A signed repository is infrastructure to run and keep secure; there are no users yet who
+  need it.
+
+## D-069 — A project website later, with the demo report (Q7)
+- Date: 2026-12-19
+- Status: Accepted (the owner's answer to Q7)
+- Decision: A GitHub Pages site is built once reports exist, showing the demo report from synthetic
+  traffic (R-032). Until then the README is the project's page.
+- Why: The demo report is the site's reason to exist; without it the README says everything.

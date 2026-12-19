@@ -382,11 +382,49 @@ fn other(config: &Config, p: &mut Problems) {
         );
     }
     let resolver = &config.lookups.resolver;
-    if resolver != "system" && resolver.parse::<std::net::IpAddr>().is_err() {
+    let address = resolver.parse::<std::net::IpAddr>().ok();
+    if resolver != "system" && address.is_none() {
         p.error(
             "lookups.resolver",
             "use \"system\" or a resolver's address, such as \"9.9.9.9\"",
         );
+    }
+    // A PTR query sent from this machine (the system resolver, or one on the LAN that recurses
+    // itself) reaches the sender's name servers from the sensor's own address (D-063).
+    if config.lookups.ptr && !address.is_some_and(is_public) {
+        p.error(
+            "lookups.ptr",
+            "reverse DNS needs lookups.resolver set to a public resolver's address, such as \
+             \"9.9.9.9\", so the query doesn't come from this machine",
+        );
+    }
+}
+
+/// Whether an address is a public, routable one (not private, shared, loopback, or link-local).
+fn is_public(address: std::net::IpAddr) -> bool {
+    match address.to_canonical() {
+        std::net::IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            let shared = a == 100 && (64..128).contains(&b);
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || shared)
+        }
+        std::net::IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            let unique_local = first & 0xfe00 == 0xfc00;
+            let link_local = first & 0xffc0 == 0xfe80;
+            let documentation = first == 0x2001 && v6.segments()[1] == 0x0db8;
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || unique_local
+                || link_local
+                || documentation)
+        }
     }
 }
 
@@ -397,6 +435,36 @@ mod tests {
     fn problems(text: &str) -> Vec<String> {
         let config: Config = toml::from_str(text).unwrap();
         validate(&config).iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn reverse_dns_needs_a_public_resolver() {
+        let ptr = |resolver: &str| {
+            problems(&format!(
+                "[lookups]\nptr = true\nresolver = \"{resolver}\"\n"
+            ))
+        };
+        assert_eq!(ptr("9.9.9.9"), Vec::<String>::new());
+        assert_eq!(ptr("2620:fe::fe"), Vec::<String>::new());
+        for local in [
+            "system",
+            "192.168.1.1",
+            "10.0.0.53",
+            "100.64.0.1",
+            "127.0.0.53",
+            "fd00::1",
+            "::1",
+        ] {
+            let found = ptr(local);
+            assert!(
+                found.iter().any(|p| p.contains("lookups.ptr")),
+                "{local}: {found:?}"
+            );
+        }
+        assert_eq!(
+            problems("[lookups]\nresolver = \"192.168.1.1\"\n"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

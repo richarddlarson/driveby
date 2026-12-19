@@ -19,7 +19,7 @@ specifically, and anyone able to spoof source addresses.
 | Packet capture | malformed packets; packet floods | nothing in the capture process parses packets (D-024); rate cap; kernel filter; sandbox |
 | The sensor as a weapon | reflection and amplification (spoofed UDP); being used as a proxy or relay; banner used against third parties | UDP never answered (D-010); responses are fixed bytes; the sensors cannot `connect` (seccomp) |
 | Raw data → reporter | malicious bytes aimed at the parsers (in records, pcapng, or planted by a compromised sensor) | parsers in `driveby-parse`: bounded, panic-free, fuzzed (spec 11 §2); the reporter has no listening sockets and its own sandbox; sealed files hashed (spec 09 §5) |
-| Reporter → network | being steered into contacting attacker infrastructure (DNS, URLs, Host headers), SSRF-like abuse, revealing the sensor | egress allowlist enforced by type (D-028); no PTR (Q1) |
+| Reporter → network | being steered into contacting attacker infrastructure (DNS, URLs, Host headers), SSRF-like abuse, revealing the sensor | egress allowlist enforced by type (D-028); PTR only if the owner enables it, through a public resolver, as claimed names (D-063) |
 | Feeds | a compromised or malformed feed (huge files, parser attacks, poisoned data) | HTTPS, size caps, format and sanity checks, checksums where published, last good version kept (spec 10 §2) |
 | Reports → reader | XSS, HTML injection, CSS injection, tracking pixels, malicious links, terminal escape injection in `dump` | text-only rendering, embedded-JSON escaping, strict CSP, no remote loads, defanged URLs, control-character escaping (spec 12 §6, D-039) |
 | System logs | log injection through traffic content | sensors never log traffic data (spec 06 §7) |
@@ -133,7 +133,8 @@ The README and `driveby init` say this plainly:
 - **DriveBy never hacks back** and has no feature to do so.
 - **Law and privacy:** source addresses can be personal data in some jurisdictions (for example the
   GDPR). Recording traffic sent to your own machine is generally lawful, but publishing it may not
-  be. The owner decides what to publish (Q4), and the default redacts the sensor's own address.
+  be. The owner decides what to publish (D-066); by default published reports hide the sensor's
+  own address and credentials and truncate source addresses.
   Running a honeypot on a network you don't own or administer needs that network's permission.
 - **Credentials** in reports are attackers' guesses, but may include real leaked passwords; treat
   reports with credentials as confidential.
