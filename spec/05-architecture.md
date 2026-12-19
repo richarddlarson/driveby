@@ -97,8 +97,8 @@ every step (D-008, D-027):
 
 ## 4. Threads and concurrency
 - **Listener:** a tokio runtime with one worker thread per CPU, capped at 4 (configurable). One
-  task per connection; one writer task per segment file, fed by a bounded channel (spec 06 §5). The
-  writer is the only code that touches the file.
+  task per connection and one per listening socket; one writer **thread**, fed by a bounded queue
+  that tasks never wait on (spec 06 §5), is the only code that touches the segment files (D-056).
 - **Capture:** one thread reading the packet socket and appending to the segment file; a second
   thread reads kernel drop counters once a minute.
 - **Reporter:** a work queue over segments (one thread per CPU, configurable) for summarizing;
@@ -133,12 +133,13 @@ the exact list is enforced by review and `cargo deny`.
 | `serde`, `serde_json` | records and configuration | MIT / Apache-2.0 |
 | `toml` | configuration file | MIT / Apache-2.0 |
 | `base64` | raw bytes in records | MIT / Apache-2.0 |
-| `tokio` (`net`, `io-util`, `time`, `rt-multi-thread`, `sync`, `macros`) | async sockets (listener only) | MIT |
-| `rustls` (with `ring`) | TLS termination (listener only) | Apache-2.0 / MIT / ISC |
-| `rustix` | system calls (capabilities, `prctl`, sockets, `AF_PACKET`) | Apache-2.0 WITH LLVM-exception / MIT |
-| `landlock` | filesystem sandbox | MIT / Apache-2.0 |
-| `seccompiler` | seccomp filter | Apache-2.0 |
-| `rand` (`std`, `std_rng`, `os_rng`) | connection ids | MIT / Apache-2.0 |
+| `tokio` (`net`, `time`, `rt-multi-thread`, `sync`, `macros`, `signal`) | async sockets (listener only) | MIT |
+| `rustls` (features `ring`, `std`, `tls12`; no `aws-lc-rs`, no logging) | TLS termination (listener only; driven by hand, no adapter crate) | Apache-2.0 / MIT / ISC |
+| `rustix` | system calls (capabilities, ids, limits, `prctl`, sockets, `AF_PACKET`, `uname` for the default sensor id) | Apache-2.0 WITH LLVM-exception / MIT |
+| `landlock` | filesystem, TCP, and scope sandbox (best effort up to ABI 6) | MIT / Apache-2.0 |
+| `seccompiler` (no default features: filters are built in Rust, not JSON) | seccomp filter | Apache-2.0 OR BSD-3-Clause |
+| `libc` | the declarations `harden::sys` and `capture::sys` call (spec 17 §3; D-056) | MIT / Apache-2.0 |
+| `sha2` | the configuration file's hash in `sensor` events (D-054) | MIT / Apache-2.0 |
 
 **The reporter** (`parse`, `driveby`) adds:
 
@@ -153,11 +154,13 @@ the exact list is enforced by review and `cargo deny`.
 | `ureq` (rustls) | downloading feeds, keyed APIs (through `egress`) | MIT / Apache-2.0 |
 | `sha2` | file hashes, JA4 and HASSH parts | MIT / Apache-2.0 |
 | `pcap-parser`, `etherparse` | pcapng blocks and packet headers | MIT / Apache-2.0 |
-| `rcgen` | the self-signed certificate written by `driveby init` | MIT / Apache-2.0 |
+| `rcgen` (`ring`, `pem`) | the self-signed certificate written by `driveby init` (also the listener's tests) | MIT / Apache-2.0 |
 
-`driveby` uses `clap` with its `derive` and `string` features; the sensors parse their four
+Connection ids come from the kernel's `getrandom` through `rustix`, so the sensors don't use
+`rand` (D-056). `driveby` uses `clap` with its `derive` and `string` features; the sensors parse their four
 options with `std` (D-048). `xtask`, never shipped, uses `serde_json` for the UI's license check
-(D-050).
+(D-050). The fuzz targets in `fuzz/` (never shipped, not in the workspace) use `libfuzzer-sys`
+(D-055).
 
 Chosen later, each with its own decision: a YAML parser for the rule pack and Nuclei templates
 (R-014), a prefix-trie crate for address-range lookups (R-013), a DNS client for Team Cymru lookups

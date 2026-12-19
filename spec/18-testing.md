@@ -25,6 +25,8 @@ HTTP head parser, the TLS ClientHello parser and JA4, SSH identification and KEX
 identifier, payload extraction, the configuration file, each feed format, and the rule-pack loader.
 Every target also asserts the parser's limits (no allocation beyond a fixed multiple of the input).
 CI runs each target briefly on pull requests and longer nightly; crashes become regression fixtures.
+`fuzz/` is a standalone `cargo-fuzz` crate (D-055): `cargo +nightly fuzz run <target>`. Targets so
+far: `record_reader`, `config`, `segment_name` (R-004).
 
 ## 4. Integration tests (`tests/`)
 - **The sensors for real:** start `driveby-listen` (and, where the runner allows `CAP_NET_RAW`,
@@ -35,7 +37,24 @@ CI runs each target briefly on pull requests and longer nightly; crashes become 
 - **Never answering UDP:** send datagrams to every UDP port and assert nothing comes back.
 - **Sandbox proof:** a test binary goes through `driveby-harden`'s start-up sequence, then tries
   `execve`, `connect`, opening a file outside `raw/`, and `ptrace`; each must fail (or the process
-  must be killed, for seccomp).
+  must be killed, for seccomp). As built (`crates/harden/tests/sandbox.rs`, D-058): each probe is a
+  child process that hardens and then execs, spawns, opens a socket, connects one opened before,
+  answers UDP, reads or writes outside its folder, reads its own records, or hardens with a second
+  thread or (as root in a user namespace, where allowed) without a usable account; seccomp's kills
+  and Landlock's refusals are checked, and normal work (folders, files, renames, threads) must
+  succeed. `ptrace` and the argument rules (`PROT_EXEC`, process `clone`, `sendto` with a
+  destination, `tgkill` elsewhere, `clone3`) are proved by running the compiled filter in a small
+  BPF interpreter, on any architecture. CI also runs the listener's tests against the static
+  release build (`DRIVEBY_LISTEN_BIN`), so the allowlist is checked with musl on both
+  architectures.
+- **Capture (as built, D-059):** the kernel filter is checked three ways: hand-built packets for
+  every rule; a property test comparing the program, run in a BPF interpreter, with a plain-Rust
+  statement of the rules over random packets (and every truncation of them); and the real kernel,
+  in an end-to-end test that runs `driveby-capture` in a private network namespace (an
+  unprivileged user namespace with ambient capabilities, as systemd grants them) on loopback,
+  sends traffic each rule should keep or drop, and reads the pcapng back (and with `tcpdump`,
+  where installed). Systems without unprivileged user namespaces skip it, saying so; CI also runs
+  it against the static build.
 - **The reporter end to end:** `driveby run` over a corpus-built data folder with fixture feeds;
   golden summaries and report data compared as `insta` snapshots.
 - **Egress:** the full run with a recording fake network layer; the test fails if any request goes to
@@ -68,7 +87,8 @@ within the budgets of spec 19 §2 and that every drop is counted.
 - **Accessibility:** an automated axe-core check on each section.
 
 ## 7. Packaging and deployment checks
-- `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2).
+- `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
+  units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.
 - The `.deb` installs, starts, records a connection, and uninstalls cleanly in a Debian container.
 - The container image runs as non-root with a read-only root filesystem and passes a scan (Trivy or
   Grype) with no known vulnerabilities above "low".

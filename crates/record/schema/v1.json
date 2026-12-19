@@ -1,0 +1,676 @@
+{
+  "$id": "https://github.com/richarddlarson/driveby/blob/main/crates/record/schema/v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One line of a DriveBy JSON Lines segment (spec 09 §2). Generated from crates/record/src/schema.rs.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "chunks": {
+          "items": {
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "close": {
+          "enum": [
+            "peer_closed",
+            "peer_reset",
+            "idle",
+            "total",
+            "rx_cap",
+            "memory",
+            "tls",
+            "replied",
+            "shutdown",
+            "error"
+          ],
+          "type": "string"
+        },
+        "dport": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dst": {
+          "description": "an IPv4 or IPv6 address; ::ffff:-mapped IPv4 is written as IPv4",
+          "type": "string"
+        },
+        "end": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "greeted": {
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "silent",
+            "banner",
+            "emulate"
+          ],
+          "type": "string"
+        },
+        "orig_dport": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replies": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rx": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "rx_len": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rx_omitted": {
+          "anyOf": [
+            {
+              "enum": [
+                "disk"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rx_truncated": {
+          "type": "boolean"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sport": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "src": {
+          "description": "an IPv4 or IPv6 address; ::ffff:-mapped IPv4 is written as IPv4",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "t": {
+          "const": "conn"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "alpn": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cipher": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "hello_too_large",
+                        "bad_hello",
+                        "no_shared_cipher",
+                        "peer_closed",
+                        "timeout",
+                        "alert",
+                        "other"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "established": {
+                  "type": "boolean"
+                },
+                "hello": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                },
+                "hello_len": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sni": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "hello",
+                "hello_len",
+                "established",
+                "version",
+                "cipher",
+                "alpn",
+                "sni",
+                "error"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tx_len": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "v",
+        "t",
+        "ts",
+        "seq",
+        "id",
+        "start",
+        "end",
+        "src",
+        "sport",
+        "dst",
+        "dport",
+        "orig_dport",
+        "mode",
+        "preset",
+        "tls",
+        "rx",
+        "rx_len",
+        "rx_truncated",
+        "rx_omitted",
+        "chunks",
+        "tx_len",
+        "replies",
+        "close"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "contentEncoding": "base64",
+          "type": "string"
+        },
+        "dport": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dst": {
+          "description": "an IPv4 or IPv6 address; ::ffff:-mapped IPv4 is written as IPv4",
+          "type": "string"
+        },
+        "len": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omitted": {
+          "anyOf": [
+            {
+              "enum": [
+                "disk"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sport": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "src": {
+          "description": "an IPv4 or IPv6 address; ::ffff:-mapped IPv4 is written as IPv4",
+          "type": "string"
+        },
+        "t": {
+          "const": "dgram"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "ts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "v",
+        "t",
+        "ts",
+        "seq",
+        "src",
+        "sport",
+        "dst",
+        "dport",
+        "data",
+        "len",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "capture_level": {
+          "type": "string"
+        },
+        "config_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "interfaces": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "start",
+            "stop"
+          ],
+          "type": "string"
+        },
+        "ports": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "silent",
+                  "banner",
+                  "emulate"
+                ],
+                "type": "string"
+              },
+              "port": {
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "preset": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "protocol": {
+                "enum": [
+                  "tcp",
+                  "udp"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "port",
+              "protocol",
+              "mode",
+              "preset"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "program": {
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "t": {
+          "const": "sensor"
+        },
+        "ts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "t",
+        "ts",
+        "seq",
+        "kind",
+        "program",
+        "version",
+        "config_sha256",
+        "capture_level",
+        "ports"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "capture": {
+          "additionalProperties": false,
+          "properties": {
+            "bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "disk_drops": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kernel_drops": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kernel_packets": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "packets": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rate_drops": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "write_drops": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "listen": {
+          "additionalProperties": false,
+          "properties": {
+            "accept_errors": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "accepted": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "buffered_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "closed": {
+              "additionalProperties": false,
+              "properties": {
+                "error": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "idle": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "memory": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "peer_closed": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "peer_reset": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replied": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "rx_cap": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "shutdown": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "tls": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "total": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "dgrams": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "dropped_queue": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "dropped_udp_rate": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "dropped_write": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "omitted_disk": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "open": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "queue_depth": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "refused_accept_rate": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "refused_max_connections": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "refused_per_source": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rx_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sources_tracked": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tx_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "period": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "t": {
+          "const": "stats"
+        },
+        "ts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "v",
+        "t",
+        "ts",
+        "seq",
+        "period"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accept_rate": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_connections": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_source": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "src": {
+          "type": "string"
+        },
+        "t": {
+          "const": "limits"
+        },
+        "ts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "udp_rate": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "v",
+        "t",
+        "ts",
+        "seq",
+        "src"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "DriveBy record, schema version 1"
+}

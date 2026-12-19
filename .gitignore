@@ -45,3 +45,9 @@ Thumbs.db
 # Claude Code local state (agent worktrees, personal settings)
 .claude/worktrees/
 .claude/settings.local.json
+
+# cargo-fuzz output (spec 18 §3); crashes worth keeping become fixtures
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/

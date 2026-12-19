@@ -32,6 +32,22 @@ expect_used = "deny"
 [workspace.dependencies]
 # Shared libraries of the workspace (spec 05 §5), each added here when a crate first uses it.
 driveby-config = { path = "crates/config" }
+driveby-record = { path = "crates/record" }
+driveby-harden = { path = "crates/harden" }
+# Third-party crates (spec 05 §6, D-045), each with the fewest features that work.
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+landlock = "0.4"
+libc = "0.2"
+proptest = { version = "1", default-features = false, features = ["std"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+rustix = { version = "1", default-features = false, features = ["std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+seccompiler = { version = "0.5", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.11", default-features = false }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "signal", "sync", "time"] }
 
 # One release profile for every program (D-047): a panic aborts (spec 17 §2).
 [profile.release]

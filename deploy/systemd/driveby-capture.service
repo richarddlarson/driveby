@@ -1,0 +1,75 @@
+# driveby-capture: writes the inbound packets its kernel filter keeps to pcapng segments (spec 07).
+# Sandboxing: spec 16 §2. The program hardens itself further once its packet sockets are open
+# (spec 17 §3): it drops CAP_NET_RAW, applies Landlock to raw/<sensor>/, and installs its own
+# seccomp allowlist.
+[Unit]
+Description=DriveBy packet capture (records inbound packets)
+Documentation=https://github.com/richarddlarson/driveby/blob/main/spec/07-capture.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/driveby-capture --config /etc/driveby/driveby.toml
+User=driveby-sensor
+Group=driveby-sensor
+Restart=on-failure
+RestartSec=5s
+# Exit codes 2 (configuration) and 4 (hardening) won't fix themselves by restarting.
+RestartPreventExitStatus=2 4
+
+# Privileges: only opening packet sockets, dropped by the program once they are open.
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+SecureBits=noroot-locked
+
+# Files: read-only everywhere except its own records.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/driveby/raw
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0007
+
+# The kernel and the rest of the system.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# Not ProcSubset=pid: the capture reads net.ipv4.ip_local_port_range from /proc/sys at start.
+PrivateIPC=yes
+RemoveIPC=yes
+KeyringMode=private
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+DevicePolicy=closed
+
+# Network: packet sockets only.
+RestrictAddressFamilies=AF_PACKET
+
+# System calls: the service set and the sandbox calls the program uses to harden itself
+# (Landlock, seccomp, and capset to drop its capability), without privileged, resource,
+# mount, debugging, emulation, or obsolete calls.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @sandbox
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete
+SystemCallFilter=capset
+SystemCallErrorNumber=EPERM
+
+# Resources (spec 19 §2): a writer and one reader per interface.
+MemoryMax=128M
+TasksMax=32
+LimitNOFILE=256
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

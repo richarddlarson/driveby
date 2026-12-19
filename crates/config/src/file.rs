@@ -1,0 +1,486 @@
+//! The configuration file's sections (spec 13 §3, D-029). Every struct refuses unknown keys, so a
+//! typo is an error, never a silently ignored security setting.
+
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::PathBuf;
+
+use driveby_record::SegmentLength;
+use serde::{Deserialize, Deserializer};
+
+use crate::presets::PresetConfig;
+use crate::units::{DiskAmount, Duration, IpRange, Keep, Size};
+
+/// The whole file. Every section may be left out, which means its defaults.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Config {
+    /// `[sensor]`.
+    pub sensor: SensorConfig,
+    /// `[network]`.
+    pub network: NetworkConfig,
+    /// `[storage]`.
+    pub storage: StorageConfig,
+    /// `[retention]`.
+    pub retention: RetentionConfig,
+    /// `[listen]`.
+    pub listen: ListenConfig,
+    /// `[capture]`.
+    pub capture: CaptureConfig,
+    /// `[reports]`.
+    pub reports: ReportsConfig,
+    /// `[feeds]`.
+    pub feeds: FeedsConfig,
+    /// `[lookups]`.
+    pub lookups: LookupsConfig,
+    /// `[publish]`.
+    pub publish: PublishConfig,
+}
+
+/// Which programs record on this instance (D-009, spec 07 §1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CaptureLevel {
+    /// The configured ports, plus `driveby-capture` (unless `[capture] enabled = false`).
+    #[default]
+    PortsAndCapture,
+    /// Only the configured ports.
+    PortsOnly,
+    /// The configured ports, every other TCP port through the catch-all, and the capture.
+    AllPortsAndCapture,
+}
+
+impl CaptureLevel {
+    /// The level's name in the configuration.
+    pub const fn name(self) -> &'static str {
+        match self {
+            CaptureLevel::PortsAndCapture => "ports-and-capture",
+            CaptureLevel::PortsOnly => "ports-only",
+            CaptureLevel::AllPortsAndCapture => "all-ports-and-capture",
+        }
+    }
+}
+
+/// `[sensor]`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SensorConfig {
+    /// The sensor's id (default: from the host name, spec 09 §1).
+    pub id: Option<String>,
+    /// The capture level.
+    pub capture_level: CaptureLevel,
+    /// Ports never captured or redirected (the owner's own access).
+    pub exclude_ports: Vec<u16>,
+    /// Addresses or ranges never captured.
+    pub exclude_sources: Vec<IpRange>,
+}
+
+impl Default for SensorConfig {
+    fn default() -> Self {
+        SensorConfig {
+            id: None,
+            capture_level: CaptureLevel::default(),
+            exclude_ports: vec![22],
+            exclude_sources: Vec::new(),
+        }
+    }
+}
+
+/// Where the sensor sits (D-011, spec 07 §5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Context {
+    /// A public address.
+    #[default]
+    Internet,
+    /// Behind a router that forwards some ports.
+    Forwarded,
+    /// Inside a network perimeter.
+    Lan,
+}
+
+/// `[[network.host]]`: a known LAN host.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Host {
+    /// Its name in reports.
+    pub name: String,
+    /// Its MAC address (`00:11:22:33:44:55`).
+    pub mac: Option<String>,
+    /// Its address.
+    pub address: Option<IpAddr>,
+}
+
+/// `[network]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NetworkConfig {
+    /// The network context.
+    pub context: Context,
+    /// Internal ranges in LAN context (default: RFC 1918, RFC 4193, link-local).
+    pub lan_ranges: Option<Vec<IpRange>>,
+    /// Known hosts.
+    pub host: Vec<Host>,
+}
+
+/// `[storage]`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct StorageConfig {
+    /// The data folder (spec 09 §1).
+    pub data_dir: PathBuf,
+    /// The segment length (D-015).
+    #[serde(deserialize_with = "segment_length")]
+    pub segment: SegmentLength,
+    /// Below this much free space, the sensors record without payload bytes (spec 06 §5).
+    pub min_free_disk: DiskAmount,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        StorageConfig {
+            data_dir: PathBuf::from("/var/lib/driveby"),
+            segment: SegmentLength::M5,
+            min_free_disk: DiskAmount::Bytes(Size(1 << 30)),
+        }
+    }
+}
+
+fn segment_length<'de, D: Deserializer<'de>>(d: D) -> Result<SegmentLength, D::Error> {
+    let text = String::deserialize(d)?;
+    SegmentLength::from_label(&text).ok_or_else(|| {
+        serde::de::Error::custom(format!(
+            "{text:?} is not a segment length (1m, 5m, 10m, 15m, 30m, or 60m)"
+        ))
+    })
+}
+
+/// `[retention]` (spec 09 §7).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RetentionConfig {
+    /// How long raw data is kept.
+    pub raw: Keep,
+    /// Above this, warn.
+    pub soft_limit: DiskAmount,
+    /// Above this, prune.
+    pub hard_limit: DiskAmount,
+    /// How long run reports are kept.
+    pub run_reports: Duration,
+}
+
+impl Default for RetentionConfig {
+    fn default() -> Self {
+        RetentionConfig {
+            raw: Keep::Forever,
+            soft_limit: DiskAmount::Percent(80),
+            hard_limit: DiskAmount::Percent(90),
+            run_reports: Duration(14 * 86_400_000),
+        }
+    }
+}
+
+/// A port's response mode as configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Response {
+    /// Fixed bytes from the preset; TLS terminated (D-010).
+    Banner,
+    /// Never a byte.
+    Silent,
+    /// The port belongs to `driveby-emulate` (spec 08).
+    Emulate,
+}
+
+/// A transport protocol.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Protocol {
+    /// TCP.
+    #[default]
+    Tcp,
+    /// UDP (recorded only, never answered: D-010).
+    Udp,
+}
+
+/// `[[listen.port]]`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortConfig {
+    /// The port number.
+    pub port: u16,
+    /// The protocol.
+    #[serde(default)]
+    pub protocol: Protocol,
+    /// The response mode (default: `[listen] default_response`); TCP only.
+    pub response: Option<Response>,
+    /// The preset (default: by port number, spec 06 §4); TCP only.
+    pub preset: Option<String>,
+    /// Whether a port that can't be bound is skipped instead of stopping the listener.
+    #[serde(default)]
+    pub optional: bool,
+}
+
+/// `[listen.catch_all]` (spec 07 §3).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CatchAllConfig {
+    /// The port nftables redirects every other TCP port to.
+    pub port: u16,
+    /// Its response mode (presets are chosen by the original port).
+    pub response: Response,
+}
+
+impl Default for CatchAllConfig {
+    fn default() -> Self {
+        CatchAllConfig {
+            port: 65000,
+            response: Response::Banner,
+        }
+    }
+}
+
+/// `[listen]` (spec 06, the limits of §5).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ListenConfig {
+    /// The local addresses each port binds on.
+    pub addresses: Vec<IpAddr>,
+    /// The response mode of ports that don't set one.
+    pub default_response: Response,
+    /// The TLS certificate chain (PEM).
+    pub tls_certificate: PathBuf,
+    /// The TLS private key (PEM), readable only by the sensors' user.
+    pub tls_key: PathBuf,
+    /// Worker threads (0: one per CPU, at most 4).
+    pub threads: u16,
+    /// Connections open at once.
+    pub max_connections: u32,
+    /// Connections open at once from one source (IPv6: one /64).
+    pub max_connections_per_source: u32,
+    /// New connections per second from one source.
+    pub accept_rate_per_source: u32,
+    /// The burst allowed above that rate.
+    pub accept_burst_per_source: u32,
+    /// Received bytes kept per connection.
+    pub rx_cap: Size,
+    /// Received bytes after which a connection is closed (`close = "rx_cap"`).
+    pub rx_max: Size,
+    /// Bytes of a TLS handshake kept before it is abandoned.
+    pub tls_hello_cap: Size,
+    /// Time without data before a connection is closed.
+    pub idle_timeout: Duration,
+    /// The longest a connection may last.
+    pub total_timeout: Duration,
+    /// Payload bytes held in memory across all connections.
+    pub buffered_bytes_total: Size,
+    /// Events waiting for the writer.
+    pub record_queue: u32,
+    /// Chunk timings kept per connection.
+    pub chunk_timeline: u32,
+    /// Bytes kept per datagram.
+    pub udp_keep: Size,
+    /// Datagrams per second from one source.
+    pub udp_rate_per_source: u32,
+    /// The burst allowed above that rate.
+    pub udp_burst_per_source: u32,
+    /// Sources whose counters are kept.
+    pub tracked_sources: u32,
+    /// The ports.
+    pub port: Vec<PortConfig>,
+    /// The catch-all port.
+    pub catch_all: CatchAllConfig,
+    /// Presets defined or overridden by the owner.
+    pub preset: BTreeMap<String, PresetConfig>,
+}
+
+impl Default for ListenConfig {
+    fn default() -> Self {
+        ListenConfig {
+            addresses: vec![
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+            ],
+            default_response: Response::Banner,
+            tls_certificate: PathBuf::from("/etc/driveby/tls/cert.pem"),
+            tls_key: PathBuf::from("/etc/driveby/tls/key.pem"),
+            threads: 0,
+            max_connections: 4096,
+            max_connections_per_source: 32,
+            accept_rate_per_source: 10,
+            accept_burst_per_source: 50,
+            rx_cap: Size(64 << 10),
+            rx_max: Size(4 << 20),
+            tls_hello_cap: Size(16 << 10),
+            idle_timeout: Duration(15_000),
+            total_timeout: Duration(60_000),
+            buffered_bytes_total: Size(64 << 20),
+            record_queue: 50_000,
+            chunk_timeline: 64,
+            udp_keep: Size(2 << 10),
+            udp_rate_per_source: 50,
+            udp_burst_per_source: 200,
+            tracked_sources: 100_000,
+            port: Vec::new(),
+            catch_all: CatchAllConfig::default(),
+            preset: BTreeMap::new(),
+        }
+    }
+}
+
+/// `[capture]` (spec 07 §2).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CaptureConfig {
+    /// Whether `driveby-capture` runs (in the levels that have it).
+    pub enabled: bool,
+    /// Interfaces to read (empty: the default route's).
+    pub interfaces: Vec<String>,
+    /// Bytes kept per packet.
+    pub snaplen: u32,
+    /// Packets written per second; the rest are counted.
+    pub max_packets_per_second: u32,
+    /// The kernel socket buffer.
+    pub rcvbuf: Size,
+}
+
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        CaptureConfig {
+            enabled: true,
+            interfaces: Vec::new(),
+            snaplen: 256,
+            max_packets_per_second: 20_000,
+            rcvbuf: Size(8 << 20),
+        }
+    }
+}
+
+/// `[reports]` (spec 12; checked fully by the reporter, R-016).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ReportsConfig {
+    /// Where reports are written.
+    pub dir: PathBuf,
+    /// The IANA time zone of calendar periods (D-040).
+    pub time_zone: String,
+    /// Calendar reports.
+    pub calendar: Vec<String>,
+    /// Rolling reports.
+    pub rolling: Vec<String>,
+    /// The most data embedded in one report.
+    pub max_data: Size,
+}
+
+impl Default for ReportsConfig {
+    fn default() -> Self {
+        ReportsConfig {
+            dir: PathBuf::from("/var/lib/driveby/reports"),
+            time_zone: "UTC".to_owned(),
+            calendar: ["1h", "day", "week", "month", "year"]
+                .map(String::from)
+                .to_vec(),
+            rolling: ["1h", "24h", "7d", "30d", "all"].map(String::from).to_vec(),
+            max_data: Size(2_000_000),
+        }
+    }
+}
+
+/// `[feeds]` (spec 10 §2).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FeedsConfig {
+    /// Feeds turned off.
+    pub disabled: Vec<String>,
+}
+
+/// A keyed source's key file.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyFile {
+    /// The account id, for sources that need one (MaxMind).
+    pub account_id: Option<u64>,
+    /// The file holding the key, readable only by the reporter's user.
+    pub key_file: PathBuf,
+}
+
+/// `[lookups.keys]` (spec 10 §3).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Keys {
+    /// MaxMind (the GeoLite2 databases).
+    pub maxmind: Option<KeyFile>,
+    /// IPinfo.
+    pub ipinfo: Option<KeyFile>,
+    /// GreyNoise.
+    pub greynoise: Option<KeyFile>,
+    /// AbuseIPDB.
+    pub abuseipdb: Option<KeyFile>,
+    /// abuse.ch.
+    pub abusech: Option<KeyFile>,
+}
+
+/// `[lookups]` (spec 10 §4).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LookupsConfig {
+    /// RDAP lookups through the registries.
+    pub rdap: bool,
+    /// Team Cymru's IP-to-ASN service.
+    pub cymru: bool,
+    /// Shodan's InternetDB.
+    pub shodan_internetdb: bool,
+    /// The resolver: `system` or an address.
+    pub resolver: String,
+    /// The most sources looked up per day.
+    pub top_sources_per_day: u32,
+    /// API keys.
+    pub keys: Keys,
+}
+
+impl Default for LookupsConfig {
+    fn default() -> Self {
+        LookupsConfig {
+            rdap: true,
+            cymru: false,
+            shodan_internetdb: false,
+            resolver: "system".to_owned(),
+            top_sources_per_day: 500,
+            keys: Keys::default(),
+        }
+    }
+}
+
+/// Where reports are published (spec 12 §7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublishTarget {
+    /// Nowhere.
+    #[default]
+    None,
+    /// rsync over SSH.
+    Rsync,
+    /// A git repository.
+    Git,
+    /// An S3-compatible bucket.
+    S3,
+}
+
+/// `[publish]` (spec 12 §7; the targets' own settings arrive with R-017).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PublishConfig {
+    /// The target.
+    pub target: PublishTarget,
+    /// Whether published reports hide the sensor's own address.
+    pub redact_sensor: bool,
+}
+
+impl Default for PublishConfig {
+    fn default() -> Self {
+        PublishConfig {
+            target: PublishTarget::None,
+            redact_sensor: true,
+        }
+    }
+}

@@ -32,10 +32,16 @@ folders, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `ProtectKern
 `ProtectHostname=yes`, `ProtectProc=invisible`, `ProcSubset=pid`, `RestrictNamespaces=yes`,
 `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`, `MemoryDenyWriteExecute=yes`,
 `SystemCallArchitectures=native`, `SystemCallFilter=@system-service` minus `@privileged @resources
-@mount @debug @cpu-emulation @obsolete`, `CapabilityBoundingSet=` (only the one capability, or none),
-`UMask=0027`, `MemoryMax=` (listener 256M, capture 128M by default), `TasksMax=`, `LimitNOFILE=`
+@mount @debug @cpu-emulation @obsolete` (the sensors add `@sandbox` and `capset`, which they need to
+harden themselves; D-058), `CapabilityBoundingSet=` (only the one capability, or none),
+`UMask=0027` (`0007` for the sensors, whose folders must stay group-writable for the reporter;
+D-058), `MemoryMax=` (listener 256M, capture 128M by default), `TasksMax=`, `LimitNOFILE=`
 (listener: `max_connections` + 256), and `Restart=on-failure` with a rate limit. `systemd-analyze
-security` must rate every sensor unit "OK" or better (exposure ≤ 2.0), checked in CI (spec 18 §7).
+security` must rate every sensor unit "OK" or better (exposure ≤ 2.0), checked by `cargo xtask units`
+in the gate and CI (spec 18 §7). The units live in `deploy/systemd/`: `driveby-listen.service`
+(R-007, exposure 1.5) and `driveby-capture.service` (R-008, exposure 1.4; `RestrictAddressFamilies=
+AF_PACKET` only, and no `ProcSubset=pid`, because the capture reads `ip_local_port_range` from
+`/proc/sys` at start); the reporter's come with its commands.
 
 Raspberry Pi: the same `.deb` (arm64) on 64-bit Raspberry Pi OS. `driveby init` lowers the default
 limits on machines with less than 2 GiB of memory (spec 19 §2).

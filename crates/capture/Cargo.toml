@@ -13,3 +13,11 @@ workspace = true
 
 [dependencies]
 driveby-config.workspace = true
+driveby-harden.workspace = true
+driveby-record.workspace = true
+libc.workspace = true
+rustix = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+proptest.workspace = true
+rustix = { workspace = true, features = ["net", "process"] }

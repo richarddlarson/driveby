@@ -54,22 +54,42 @@ or renders traffic data.
 unless noted):
 1. Read and validate the configuration; open the TLS key (listener).
 2. Bind every socket (listener: ports; capture: the packet socket; emulator: its ports).
-3. Drop all capabilities (effective, permitted, inheritable, ambient, and the bounding set) and
-   switch to `driveby-sensor` if started as root (containers without systemd).
-4. Set `PR_SET_NO_NEW_PRIVS`, `PR_SET_DUMPABLE=0`, and resource limits (`RLIMIT_NOFILE`,
-   `RLIMIT_CORE=0`, `RLIMIT_NPROC`, `RLIMIT_FSIZE` at the maximum segment size).
-5. Apply **Landlock**: from here on the process can open files only under `raw/<sensor>/` (create,
-   append, rename); everything else it needs (the TLS key, the configuration) was opened in step 1.
-   (Logged and continued without, on kernels before 5.13.)
-6. Apply **seccomp** (`seccompiler`, compiled allowlist per program, default action `KILL_PROCESS`):
-   the listener may `accept4`, `read`/`recvfrom`/`recvmsg`, `write`/`sendto`/`sendmsg`, `close`,
-   `shutdown`, `epoll_*`, `getsockopt` (`SO_ORIGINAL_DST`), `setsockopt` (timeouts, buffer sizes),
-   file `openat` (create and append), `rename`, `fsync`, `mkdir`, `fstat`, `clock_gettime`,
-   `futex`, `mmap`/`munmap`/`madvise`/`brk` (no `PROT_EXEC`), `exit_group`, and the few others its
-   runtime needs (found by tests that run every code path under the filter). **Not** allowed:
-   `execve`, `execveat`, `fork`/`clone` of processes (threads only), `connect`, `bind`, `listen`,
-   `socket`, `ptrace`, `mount`, `bpf`, `io_uring_*`, `keyctl`, `memfd_create`, `userfaultfd`, `kexec`.
-7. Start reading the network.
+Steps 3–6 are one call, `driveby_harden::harden`, made while the process still has a single thread
+(it refuses otherwise): Landlock and seccomp bind the calling thread and the threads it starts
+later, never threads that already exist. As built (D-058):
+3. If started as root (a container without systemd), empty the bounding set, then switch to
+   `driveby-sensor` (found in `/etc/passwd`; refused if missing or uid/gid 0): no supplementary
+   groups, its gid, its uid. Then drop all capabilities: the ambient set, the bounding set when
+   `CAP_SETPCAP` allows (otherwise `no_new_privs` makes it irrelevant), and the effective,
+   permitted, and inheritable sets, checked empty afterwards.
+4. Set `PR_SET_NO_NEW_PRIVS`, `PR_SET_DUMPABLE=0`, `umask 0007`, and resource limits:
+   `RLIMIT_NOFILE` (`max_connections` + sockets + 256, never above the hard limit),
+   `RLIMIT_CORE=0`, and `RLIMIT_FSIZE` at 64 GiB with `SIGXFSZ` ignored (no segment size is
+   configured, so this is a backstop: a runaway write fails with `EFBIG`, which the writer logs).
+   `RLIMIT_NPROC` is not set: it counts every process of the account, and seccomp already refuses
+   to create processes; systemd's `TasksMax=` bounds threads.
+5. Apply **Landlock** (best effort, newest ABI the kernel has, up to 6): under `raw/<sensor>/` the
+   process may create folders and regular files, write, list, and rename; nowhere may it read a
+   file (not even its own records), execute, make devices, pipes, sockets, or links, or truncate.
+   From ABI 4 it may not bind or connect TCP; from ABI 6 it may not signal or reach abstract
+   sockets outside its sandbox. Everything else it needs (the TLS key, the configuration) was
+   opened in step 1. Partial or missing enforcement (kernels before 5.13) is logged, not fatal.
+6. Apply **seccomp** (`seccompiler`, an allowlist per program in `crates/harden/src/seccomp.rs`,
+   default action `KILL_PROCESS`). The lists were found by tracing every code path the integration
+   tests reach, with glibc and with the static musl builds, and are checked in CI by running the
+   listener's tests against the static build on both architectures. Argument rules: `mmap` and
+   `mprotect` only without `PROT_EXEC`; `clone` only with `CLONE_THREAD` (and `clone3` fails with
+   `ENOSYS` through a second filter, so the C library falls back to `clone`); `sendto` only without
+   a destination address (so even a bug can't answer UDP, D-010); `socketpair` only `AF_UNIX`;
+   `prctl` only `PR_SET_NAME`; `tgkill` only this process. The listener's list adds `accept4`,
+   `recvfrom`, `recvmsg`, `getsockname`, `epoll_*`, and `eventfd2` to the common file, memory,
+   thread, and signal calls; the capture's adds only `recvmsg`, `getsockopt` at level `SOL_PACKET`
+   (its kernel counters), and `rt_sigtimedwait` (D-059). **Not** allowed, among everything else: `execve`, `execveat`,
+   `fork`/`vfork`/process `clone`, `socket`, `connect`, `bind`, `listen`, `sendmsg`,
+   `setsockopt`, `ioctl`, `kill`, `ptrace`, `mount`, `bpf`, `io_uring_*`, `keyctl`,
+   `memfd_create`, `userfaultfd`, `kexec_*`, `seccomp`, `unlink*`, `getdents64`. (R-009 adds
+   `getsockopt` for `SO_ORIGINAL_DST`.)
+7. Start reading the network. A failure in steps 3–6 exits with code 4.
 
 **`unsafe` code** is denied in every crate (`unsafe_code = "deny"`), with exactly two exceptions,
 each a module named `sys.rs` whose every `unsafe` block has a `// SAFETY:` comment: `crates/harden`

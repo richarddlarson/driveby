@@ -15,7 +15,10 @@ spec 17 §3: bind everything, drop privileges, sandbox, then start accepting.
   (default `0.0.0.0` and `::`, with `IPV6_V6ONLY` so both families are separate sockets). A port
   that can't be bound is a start-up error naming the port (another program has it), unless the entry
   says `optional = true`.
-- **UDP ports** the same way. Each datagram is one `dgram` event. **UDP is never answered** (D-010).
+- **UDP ports** the same way. Each datagram is one `dgram` event. **UDP is never answered** (D-010):
+  the UDP code has no call that sends. Each socket asks the kernel for every datagram's
+  destination address (`IP_PKTINFO`, `IPV6_RECVPKTINFO`) and its true length (`MSG_TRUNC`), so a
+  wildcard socket records where a datagram was sent while copying only `udp_keep` bytes.
 - **The catch-all port** (`all-ports-and-capture` only, spec 07 §3): one extra TCP port (default
   `65000`) where nftables sends every other port's connections; the listener reads
   `SO_ORIGINAL_DST` and records the original destination port. A connection made straight to the
@@ -34,8 +37,10 @@ the TLS ClientHello when a client sends one, since that is just received bytes.
 **`banner` (default, D-010).** Sends only fixed bytes from the port's preset (§4); nothing sent ever
 depends on the *content* of what was received, only on its *timing and framing*:
 1. **Greeting.** If the preset has a greeting, it is sent when the client has said nothing for
-   `greet_after_ms` (0 for protocols where the server always speaks first, such as SSH, FTP, SMTP,
+   `greet_after` (0 for protocols where the server always speaks first, such as SSH, FTP, SMTP,
    Telnet, VNC, MySQL; a few seconds for "generic" ports, to learn what the client sends unprompted).
+   A client that speaks first gets no greeting. The listener looks at the first byte without
+   reading it (`peek`), so the same bytes are then recorded either as TLS or as plain data.
 2. **TLS.** If the first byte received is `0x16` (a TLS handshake record) and the preset's `tls` is
    `auto` (the default), the listener copies the raw bytes it receives during the handshake (up to
    `tls_hello_cap`) into the record, and completes the handshake with `rustls` using the instance's
@@ -43,13 +48,20 @@ depends on the *content* of what was received, only on its *timing and framing*:
    accepts TLS 1.2 and 1.3, and records what `rustls` reports: the protocol version, the cipher
    suite, the ALPN chosen, and the SNI name sent. Everything after the handshake is recorded
    decrypted and handled by the preset as if it were plaintext. A failed handshake is recorded with
-   its error class (`no_shared_cipher`, `bad_hello`, `peer_closed`, …).
+   its error class (`no_shared_cipher`, `bad_hello`, `peer_closed`, …) and `close = "tls"`; the
+   alert `rustls` prepares is sent if the client still listens. A client offering only ALPN
+   protocols other than `http/1.1` is refused as `no_shared_cipher`. Each TLS session counts 32 KiB
+   against `buffered_bytes_total` for as long as it lasts, so thousands of half-open handshakes
+   can't grow memory past it (D-057). The certificate and key are read at start, before the
+   sandbox; a key readable by group or others, or a missing certificate when some banner port
+   terminates TLS, is a configuration error (exit code 2).
 3. **Replies.** The preset may have a list of fixed replies. Reply *n* is sent when the client
    completes its *n*-th message, where a message ends at the preset's framing: a line (`\n`), an
    HTTP head (`\r\n\r\n`), or any chunk of data (binary protocols). After the last reply, the last
    one repeats for each further message up to `max_replies` (default 5), then nothing more is sent.
 4. The connection stays open, reading and recording, until the client closes, a limit is reached
-   (§5), or the preset says `close_after_reply = true`.
+   (§5), or the preset says `close_after_reply = true` (`close = "replied"`; the built-in `http`,
+   `https`, and `mysql` presets do, as their replies say they will).
 
 This "script of fixed bytes driven by framing" gets most of the value of emulation (a Telnet client
 sends its username after `login:` and its password after `Password:`) without the listener ever
@@ -89,8 +101,9 @@ listener closes, drops, or truncates, and **counts**; it never blocks, waits for
 |---------|---------|---------------|
 | `max_connections` | 4096 | New connections are accepted and closed at once (draining the backlog) and counted per source. |
 | `max_connections_per_source` | 32 | Same, for that source address (IPv6 sources are grouped by /64). |
-| `accept_rate_per_source` | 10/s, burst 50 | Same. |
+| `accept_rate_per_source`, `accept_burst_per_source` | 10/s, burst 50 | Same. |
 | `rx_cap` (bytes kept per connection) | 64 KiB | Further bytes are read and counted (`rx_len`), not stored (`rx_truncated = true`). |
+| `rx_max` (bytes read per connection) | 4 MiB | Closed (`close = "rx_cap"`), so one client can't keep the listener reading forever. |
 | `tls_hello_cap` | 16 KiB | The handshake is abandoned (`tls_error = "hello_too_large"`). |
 | `idle_timeout` | 15 s | Closed (`close = "idle"`). |
 | `total_timeout` | 60 s | Closed (`close = "total"`). |
@@ -98,12 +111,20 @@ listener closes, drops, or truncates, and **counts**; it never blocks, waits for
 | `record_queue` | 50,000 events | The event is dropped and counted (`dropped_queue`). |
 | `chunk_timeline` | 64 entries | Further chunk timings are not kept (the byte count still is). |
 | `udp_keep` (bytes kept per datagram) | 2 KiB | Truncated and flagged. |
-| `udp_rate_per_source` | 50/s, burst 200 | Dropped and counted per source. |
+| `udp_rate_per_source`, `udp_burst_per_source` | 50/s, burst 200 | Dropped and counted per source. |
 | `tracked_sources` | 100,000 | The least recently seen source's counters are forgotten. |
-| `min_free_disk` | 2 % or 1 GiB | Events are written without payload bytes (`rx_omitted = "disk"`) until space returns. |
+| `min_free_disk` (in `[storage]`, shared with the capture) | 1 GiB (or a percentage) | Events are written without payload bytes (`rx_omitted = "disk"`) until space returns. |
 
 Counted drops are reported in a `limits` event per source per minute (not one event per drop, so a
 flood can't multiply writes) and in the per-minute `stats` event (spec 09 §2).
+
+`buffered_bytes_total` covers every payload byte the listener holds: a connection's kept bytes
+and handshake bytes are reserved before they are stored and released only after the writer has
+written the event, so the queue can't grow memory past it either. A datagram whose bytes can't be
+reserved at once is dropped and counted (`dropped_queue`). `tracked_sources` must be at least
+`max_connections`; a source with an open connection is never forgotten, and when the table is full
+the least recently seen tenth of the idle sources are. Accept errors (such as running out of
+descriptors) are counted and the accept loop pauses 50 ms (D-056).
 
 ## 6. What is recorded
 For each TCP connection, one `conn` event written when it ends (spec 09 §2 has the exact fields):
@@ -123,7 +144,8 @@ stop), a `stats` event every minute (connections open, accepted, closed by reaso
 queue depth, memory in use), and `limits` events (§5).
 
 ## 7. Operation
-- **Signals:** `SIGTERM`/`SIGINT` stop accepting, give open connections up to 5 s, record the rest
+- **Signals:** `SIGTERM`/`SIGINT` stop accepting (and stop reading UDP), give open connections up to
+  5 s, record the rest
   with `close = "shutdown"`, close and rename the current segment, and exit 0. There is no reload:
   a configuration change means a restart (rebinding needs the privileges that were dropped).
 - **Clock:** segment boundaries follow the wall clock (UTC). If the clock jumps backwards, the

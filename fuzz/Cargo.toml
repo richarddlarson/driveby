@@ -1,0 +1,45 @@
+# Fuzz targets (spec 18 §3), one per parser of outside data. Built with cargo-fuzz on nightly:
+#   cargo +nightly fuzz run record_reader
+# Not part of the workspace (cargo-fuzz needs its own build flags) and never shipped.
+[package]
+name = "driveby-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+driveby-config = { path = "../crates/config" }
+driveby-record = { path = "../crates/record" }
+
+[[bin]]
+name = "record_reader"
+path = "fuzz_targets/record_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "segment_name"
+path = "fuzz_targets/segment_name.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1

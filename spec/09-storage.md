@@ -47,22 +47,43 @@ A `conn` event (one per TCP connection, written when it ends) adds:
  "rx":"R0VUIC8uZW52IEhUVFAvMS4xDQpIb3N0OiAxOTguNTEuMTAwLjcNCg0K","rx_len":44,"rx_truncated":false,
  "rx_omitted":null,
  "chunks":[[1204,44]],
- "tx_len":75,"replies":1,
+ "tx_len":75,"replies":1,"greeted":false,
  "close":"peer_closed"}
 ```
 
 - `rx` is the received application bytes (decrypted, for TLS) as standard base64; `tls.hello` is
   the raw bytes received during the TLS handshake. `chunks` lists `[milliseconds since start,
-  length]` per read. Addresses are text (`::ffff:`-mapped IPv4 is written as plain IPv4).
+  length]` per read. Addresses are text (`::ffff:`-mapped IPv4 is written as plain IPv4). `id` is
+  32 lowercase hex digits. `replies` counts the preset's replies sent and `greeted` whether its
+  greeting was. `close` is one of `peer_closed`, `peer_reset`, `idle`, `total`, `rx_cap`, `memory`,
+  `tls` (the handshake failed; `tls.error` says why: `hello_too_large`, `bad_hello`,
+  `no_shared_cipher`, `peer_closed`, `timeout`, `alert`, `other`), `replied` (the preset closes after
+  its reply, `close_after_reply`), `shutdown`, `error`.
+  `rx_omitted` is `"disk"` when payload bytes were left out under `min_free_disk`.
 - A `dgram` event: `src`, `sport`, `dst`, `dport`, `data` (base64, up to `udp_keep`), `len` (true
-  length), `truncated`.
+  length), `truncated`, and `omitted` (`"disk"`) when the bytes were left out.
 - `sensor` events: `kind` (`start`, `stop`), `program`, `version`, `config_sha256`, `capture_level`,
-  `ports` (port, protocol, mode, preset).
-- `stats` (each minute) and `limits` (per source per minute with drops): counters as named in spec
-  06 §5.
+  `ports` (port, protocol, mode, preset), and, for the capture, `interfaces`.
+- `stats` (each minute): `period` (microseconds covered) and either `listen` (`open`, `accepted`,
+  `closed` by reason, `rx_bytes`, `tx_bytes`, `dgrams`, `refused_max_connections`,
+  `refused_per_source`, `refused_accept_rate`, `dropped_udp_rate`, `dropped_queue`,
+  `dropped_write`, `omitted_disk`, `accept_errors`, `queue_depth`, `buffered_bytes`,
+  `sources_tracked`) or `capture` (`packets`, `bytes`, `kernel_packets`, `kernel_drops`,
+  `rate_drops`, `write_drops`, `disk_drops`). `limits` (per source per minute with drops): `src` (an
+  IPv4 address or an IPv6 /64), `max_connections`, `per_source`, `accept_rate`, `udp_rate`.
+  Counters that are zero may be left out.
+- The exact field list is `crates/record/schema/v1.json`, generated from `crates/record/src/schema.rs`
+  and checked against the Rust types by a test (D-053).
+- `seq` is set by the writer. A line is at most 1 MiB: the writer refuses a larger event whole and
+  the listener counts it (`dropped_write`), so the configuration's caps keep every event well
+  under it (spec 13 §3).
 
-Capture segments are **pcapng** (link type Ethernet or Linux cooked capture v2, `snaplen` recorded in
-the interface description block), and `capture-stats` segments are JSON Lines with `t = "stats"`.
+Capture segments are **pcapng**: a section header (naming the program and version), one interface
+description block per interface (its name, link type Ethernet (1) for Ethernet and loopback or raw
+IP (101) for `tun` and WireGuard, `snaplen`, microsecond timestamps), then one enhanced packet block
+per packet with its kernel timestamp, captured length, and length on the wire (D-059). Every file
+starts with the header blocks, so each segment reads on its own. `capture-stats` segments are JSON
+Lines holding the capture's `sensor` start and stop events and its `stats` events (`t = "stats"`).
 
 **Versioning.** Within a major version, fields are only ever added. Readers reject unknown fields,
 so a reader must be at least as new as the writer; that always holds, because the sensors and the
@@ -74,13 +95,16 @@ major version. The JSON Schema for each version is generated from the Rust types
 A segment file's path is:
 
 ```
-raw/<sensor>/<YYYY>/<MM>/<DD>/<HH>/<YYYYMMDD>T<HHMM>Z_<length>_<source>.<ext>[.part|.zst]
+raw/<sensor>/<YYYY>/<MM>/<DD>/<HH>/<YYYYMMDD>T<HHMM>Z_<length>_<source>[_<n>].<ext>[.part|.zst]
 ```
 
 for example `raw/vps1/2026/12/18/14/20261218T1415Z_5m_listen.jsonl.zst`, where the time is the
 segment's UTC start, `<length>` is `1m`, `5m`, `10m`, `15m`, `30m`, or `60m`, `<source>` is
 `listen`, `capture`, `capture-stats`, or `emulate`, and the suffix shows the state: `.part` (being
-written), none (closed), `.zst` (sealed). Names are built only from the clock and fixed words, never
+written), none (closed), `.zst` (sealed). `_<n>` (2 to 99) appears only when a sensor restarted
+within a segment whose file already existed in some state: the new file takes the next free
+number, so a restart never appends to, renames over, or collides with an earlier file (D-053).
+Readers accept exactly these names and nothing else. Names are built only from the clock and fixed words, never
 from traffic data (D-039). Summaries follow the same pattern
 (`summary/<sensor>/…/<YYYYMMDD>T<HHMM>Z_<length>.summary.json.zst`).
 
@@ -92,7 +116,9 @@ folders `…/18/14/` and `…/18/15/`.
   (D-015). Each sensor writes one file per segment per source.
 - A sensor opens `….part` when its first event in the segment arrives (an idle segment has no file;
   the `stats` event each minute guarantees a file whenever the sensor ran), flushes at least once a
-  second, and at the boundary closes, `fsync`s, and renames it. Open `.part` files older than two
+  second, and at the boundary closes, `fsync`s, and renames it (with `RENAME_NOREPLACE`, or a check
+  first on filesystems without it, such as eCryptfs), then `fsync`s the folder. New files are
+  created with `O_EXCL` and `O_NOFOLLOW`, mode `0640`; new folders `0770`, which inherit the setgid bit and the `driveby` group from `raw/` (D-053, D-058). Open `.part` files older than two
   segment lengths are left by a crash; `driveby seal` closes them as they are (the reader skips a
   torn last line) and records that they were recovered.
 - A connection is written to the segment in which it **ends**. The reporter assigns each event to
