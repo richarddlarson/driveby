@@ -108,6 +108,9 @@ pub struct Context<'a> {
     pub feeds: &'a [Feed],
     /// What the published copy leaves out; `None` for the local report.
     pub redact: Option<&'a Redaction>,
+    /// The disk is above `[retention] soft_limit` (R-018): said in the local run and rolling
+    /// reports, which show the present.
+    pub disk: Option<&'a str>,
 }
 
 /// Where a report's navigation goes, relative to the page (R-016, D-074). The paths are ones
@@ -789,17 +792,7 @@ fn at_level(summary: &Summary, ctx: &Context<'_>, level: Level, cut: bool) -> St
             })
             .collect(),
     };
-    let mut notes = Vec::new();
-    if let Some(r) = r {
-        notes.push(r.note());
-    }
-    if cut {
-        notes.push(format!(
-            "This report was cut to fit its size budget: tables keep their top {} rows and \
-             samples their first {} bytes. `driveby dump` or a shorter period shows more.",
-            level.rows, level.sample_bytes
-        ));
-    }
+    let notes = notes(ctx, cut, &level);
     let previous = ctx.previous.map(|p| Previous {
         period: Period {
             start: ms(p.meta.start),
@@ -893,6 +886,30 @@ fn bursts(summary: &Summary, r: Option<&Redaction>) -> Vec<BurstOut> {
             out
         })
         .collect()
+}
+
+/// The notes at the top of a report: what a published copy leaves out, the disk, the cut.
+fn notes(ctx: &Context<'_>, cut: bool, level: &Level) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(r) = ctx.redact {
+        notes.push(r.note());
+    } else if let Some(disk) = ctx
+        .disk
+        .filter(|_| ctx.kind == "run" || ctx.kind == "rolling")
+    {
+        notes.push(format!(
+            "Disk: {disk}. `driveby prune` deletes the oldest raw data once the disk passes \
+             retention.hard_limit; see `driveby status`."
+        ));
+    }
+    if cut {
+        notes.push(format!(
+            "This report was cut to fit its size budget: tables keep their top {} rows and \
+             samples their first {} bytes. `driveby dump` or a shorter period shows more.",
+            level.rows, level.sample_bytes
+        ));
+    }
+    notes
 }
 
 fn burst_out(b: &Burst) -> BurstOut {

@@ -21,9 +21,13 @@ segment = "5m"                       # 1m | 5m | 10m | 15m | 30m | 60m (D-015)
 min_free_disk = "1GiB"               # below this, sensors record without payload bytes
 
 [retention]
+# Only raw data is ever deleted, and only once it is summarized; summaries, rollups, and reports
+# stay (`driveby prune --dry-run` shows what would go). A percentage measures the whole disk; a
+# size such as "200GiB" measures DriveBy's data folder.
 raw = "forever"                      # or a duration such as "400d"
 soft_limit = "80%"                   # warn above this much of the disk
-hard_limit = "90%"                   # prune the oldest raw data above this, down to soft_limit
+hard_limit = "90%"                   # prune the oldest raw data above this, down to soft_limit,
+                                     # but never the newest day of it
 
 [listen]
 addresses = ["0.0.0.0", "::"]

@@ -3,6 +3,7 @@
 //! monitoring. What later roadmap items add (the last run, feed ages) joins it with them.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -95,6 +96,8 @@ pub struct RunStatus {
     pub rolled_up: u64,
     /// Files that couldn't be sealed.
     pub seal_failures: usize,
+    /// Raw hours it deleted (R-018).
+    pub pruned_hours: u64,
 }
 
 /// The last run, with warnings for what it couldn't do.
@@ -116,12 +119,21 @@ fn last_run(config: &Config, warnings: &mut Vec<String>) -> Option<RunStatus> {
     for e in &run.errors {
         warnings.push(format!("the last run: {}", escape(e)));
     }
+    // The soft limit is measured again below; other warnings of the run are kept.
+    for w in run
+        .warnings
+        .iter()
+        .filter(|w| !w.contains("retention.soft_limit ("))
+    {
+        warnings.push(format!("the last run: {}", escape(w)));
+    }
     Some(RunStatus {
         finished: run.finished,
         sealed: run.seal.sealed,
         summarized: run.summarized,
         rolled_up: run.rolled_up,
         seal_failures: run.seal.failures.len(),
+        pruned_hours: run.pruned.hours,
     })
 }
 
@@ -250,7 +262,7 @@ fn same_source_warning(id: &str, events: &[Event], warnings: &mut Vec<String>) {
 }
 
 /// Bytes under each top-level folder of `data_dir`.
-fn usage(data_dir: &Path) -> BTreeMap<String, u64> {
+pub(crate) fn usage(data_dir: &Path) -> BTreeMap<String, u64> {
     fn size(path: &Path) -> u64 {
         let Ok(meta) = std::fs::symlink_metadata(path) else {
             return 0;
@@ -381,7 +393,7 @@ pub fn collect(config: &Config, now: SystemTime) -> Result<Status, String> {
 }
 
 /// Bytes for people: `12.3 GiB`.
-fn human(bytes: u64) -> String {
+pub(crate) fn human(bytes: u64) -> String {
     let mut unit = 0;
     let mut scale = 1u64;
     let units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -478,6 +490,11 @@ pub fn text(status: &Status, tz: &jiff::tz::TimeZone) -> Vec<String> {
                     String::new()
                 }
             ));
+            if run.pruned_hours > 0
+                && let Some(last) = lines.last_mut()
+            {
+                let _ = write!(last, "; pruned {} raw hours", run.pruned_hours);
+            }
         }
         None => lines.push("Last run: none yet (`driveby run`)".to_owned()),
     }

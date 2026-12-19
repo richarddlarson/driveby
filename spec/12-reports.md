@@ -176,6 +176,9 @@ reports show everything. Published reports carry a
 `<meta name="robots" content="noindex">` unless the owner turns it off. Publishing never runs the
 sensors' data through any outside service.
 
+**The disk (R-018, D-076).** Above `[retention] soft_limit`, the local run and rolling reports
+carry a note saying so; calendar reports and published copies don't.
+
 **As built (R-017, D-075).**
 - `driveby run` writes the published copies, without any network, to `<data_dir>/published/`:
   every run, calendar, and rolling report at its own path, with its own manifest and index.

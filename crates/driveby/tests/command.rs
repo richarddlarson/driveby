@@ -27,7 +27,8 @@ fn write_config(dir: &Path, tls: &Path) -> PathBuf {
         "[sensor]\nid = \"test1\"\n[storage]\ndata_dir = \"{d}/data\"\n[listen]\n\
          tls_certificate = \"{t}/cert.pem\"\ntls_key = \"{t}/key.pem\"\n[[listen.port]]\n\
          port = 443\n[capture]\nenabled = false\n[reports]\ndir = \"{d}/reports\"\n\
-         time_zone = \"America/Chicago\"\n",
+         time_zone = \"America/Chicago\"\n[retention]\nsoft_limit = \"1TiB\"\n\
+         hard_limit = \"2TiB\"\n",
         d = dir.display(),
         t = tls.display()
     );
@@ -951,5 +952,124 @@ fn published_copies_leave_out_what_they_should() {
                 .contains("203.0.113.0/24")
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The novelty lists of every summary, in file order.
+fn novelties(dir: &Path) -> Vec<serde_json::Value> {
+    summaries(dir)
+        .iter()
+        .map(|s| s["novelty"].clone())
+        .collect()
+}
+
+#[test]
+fn reprocessing_uses_new_feeds_and_pruning_keeps_the_summaries() {
+    let dir = temp("prune");
+    let config = write_config(&dir, &dir);
+    let recorded = record_past(&dir);
+    let run = driveby(&config, &["run"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let first = novelties(&dir);
+    assert!(
+        first
+            .iter()
+            .any(|n| n.as_object().is_some_and(|o| !o.is_empty()))
+    );
+    assert_eq!(counted(&summaries(&dir), "country", "NL"), 0);
+
+    // A country database arrives: reprocessing the period applies it and keeps what was new.
+    let city = testdb::build(
+        "DBIP-City-Lite",
+        &[(
+            "203.0.113.0/24",
+            testdb::city("NL", "North Holland", "Amsterdam", 52.37, 4.89),
+        )],
+    );
+    install_feed(&dir, "dbip-city", "20261201T000000Z", &city);
+    let from =
+        jiff::Timestamp::from_microsecond(i64::try_from(now_micros() - 4 * 3_600_000_000).unwrap())
+            .unwrap()
+            .to_string();
+    let again = driveby(
+        &config,
+        &["reprocess", "--from", &from, "--to", "2099-01-01"],
+    );
+    let stdout = String::from_utf8_lossy(&again.stdout);
+    assert!(
+        again.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    assert!(stdout.contains("(0 kept as they were"), "{stdout}");
+    assert!(
+        !stdout.contains(" 0 reports"),
+        "the rolling reports are written again: {stdout}"
+    );
+    assert_eq!(counted(&summaries(&dir), "country", "NL"), recorded);
+    assert_eq!(novelties(&dir), first, "what was new stays new");
+    let day = std::fs::read_to_string(dir.join("reports/latest/24h.html")).unwrap();
+    assert!(day.contains("\"NL\""), "the report shows the country");
+
+    // Nothing is old enough or over the budget: nothing goes.
+    let dry = driveby(&config, &["prune", "--dry-run"]);
+    let shown = String::from_utf8_lossy(&dry.stdout);
+    assert!(shown.contains("would delete 0 raw hours"), "{shown}");
+
+    // Raw data older than an hour: every hour folder goes, the summaries stay.
+    let text = std::fs::read_to_string(&config).unwrap();
+    let text = text.replace("[retention]\n", "[retention]\nraw = \"1h\"\n");
+    std::fs::write(&config, text).unwrap();
+    let sealed = files_named(&dir.join("data/raw"), ".jsonl.zst").len();
+    let summarized = files_named(&dir.join("data/summary"), ".summary.json.zst").len();
+    let dry = driveby(&config, &["prune", "--dry-run"]);
+    let shown = String::from_utf8_lossy(&dry.stdout);
+    assert!(shown.contains("older than retention.raw"), "{shown}");
+    assert_eq!(
+        files_named(&dir.join("data/raw"), ".jsonl.zst").len(),
+        sealed
+    );
+    let prune = driveby(&config, &["prune"]);
+    let shown = String::from_utf8_lossy(&prune.stdout);
+    assert!(
+        prune.status.success(),
+        "{shown}{}",
+        String::from_utf8_lossy(&prune.stderr)
+    );
+    assert!(shown.contains("driveby prune: deleted "), "{shown}");
+    assert_eq!(
+        files_named(&dir.join("data/raw"), ".jsonl.zst"),
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.join("data/raw/test1"))
+            .unwrap()
+            .count(),
+        0,
+        "the empty folders went too"
+    );
+    assert_eq!(
+        files_named(&dir.join("data/summary"), ".summary.json.zst").len(),
+        summarized
+    );
+
+    // Reprocessing now keeps the summaries as they are.
+    let again = driveby(
+        &config,
+        &["reprocess", "--from", &from, "--to", "2099-01-01"],
+    );
+    let stdout = String::from_utf8_lossy(&again.stdout);
+    assert!(again.status.success(), "{stdout}");
+    assert!(
+        stdout.starts_with(&format!(
+            "driveby reprocess: 0 segments summarized again ({summarized} kept"
+        )),
+        "{stdout}"
+    );
+    assert_eq!(counted(&summaries(&dir), "country", "NL"), recorded);
     let _ = std::fs::remove_dir_all(&dir);
 }

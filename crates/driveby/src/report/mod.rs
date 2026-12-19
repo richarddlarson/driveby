@@ -182,6 +182,8 @@ pub struct Shared {
     pub errors: Vec<String>,
     /// The published copies' folder and settings, when publishing is on (R-017).
     pub publish: Option<published::Tree>,
+    /// The soft limit's warning, if the disk is above it when the reports are written.
+    pub disk: Option<String>,
 }
 
 impl Shared {
@@ -211,6 +213,7 @@ impl Shared {
                 .map(|p| format!("rules: {p}"))
                 .collect(),
             publish: published::Tree::new(config),
+            disk: crate::retention::soft_limit_warning(config),
         })
     }
 
@@ -375,6 +378,7 @@ pub fn write(shared: &mut Shared, job: &Job<'_>) -> Result<Option<Written>, Stri
         rules: &shared.pack,
         feeds: &shared.feeds,
         redact: None,
+        disk: shared.disk.as_deref(),
     };
     let (path, standalone, below) = match &job.place {
         Place::Reports { path, standalone } => {

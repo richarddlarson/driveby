@@ -380,6 +380,7 @@ fn feeds(data: &Path) {
 fn config(dir: &Path) -> driveby_config::Config {
     let text = format!(
         "[sensor]\nid = \"corpus\"\n[storage]\ndata_dir = \"{}\"\n[reports]\ndir = \"{}\"\n\
+         [retention]\nsoft_limit = \"1TiB\"\nhard_limit = \"2TiB\"\n\
          [publish]\ntarget = \"rsync\"\n[publish.rsync]\ndestination = \"{}\"\n",
         dir.join("data").display(),
         dir.join("reports").display(),

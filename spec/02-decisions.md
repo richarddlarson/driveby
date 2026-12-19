@@ -97,6 +97,7 @@ Template:
 - [D-073](#d-073--the-report-ui-and-driveby-report-as-built-r-015) The report UI and `driveby report` as built (R-015)
 - [D-074](#d-074--report-periods-the-index-and-scheduling-as-built-r-016) Report periods, the index, and scheduling as built (R-016)
 - [D-075](#d-075--publishing-and-the-viewer-as-built-r-017) Publishing and the viewer as built (R-017)
+- [D-076](#d-076--retention-the-disk-budget-and-reprocessing-as-built-r-018) Retention, the disk budget, and reprocessing as built (R-018)
 <!-- index:end -->
 
 ---
@@ -1842,3 +1843,60 @@ Template:
   when the settings change is the only way to be sure no copy shows what the settings now hide.
   System `rsync`, `ssh`, and `git` are what owners already trust for this; S3 signing is a page
   of code checked against published examples, which is less than a new dependency.
+
+## D-076 — Retention, the disk budget, and reprocessing as built (R-018)
+- Date: 2026-12-19
+- Status: Proposed
+- Decision:
+  1. **Made while the owner was away** (as D-075 point 1): every point is open to change.
+  2. **Only raw data is ever deleted, an hour folder at a time,** and only an hour that is
+     *ready*: over for two minutes, every file in it sealed, and every segment in it summarized.
+     Summaries, rollups, seal logs, and reports are never pruned (run reports go by `keep_runs`,
+     D-074). Deleting goes through folder descriptors reached one plain name at a time, like
+     sealing (D-062). It removes only names the sensors could have written, then the hour folder,
+     then the day, month, and year folders left empty. A folder holding anything else is kept
+     and reported.
+  3. **`[retention] raw`** (a duration) deletes every ready hour that ended longer ago. Hours
+     that old but not ready are kept, with a warning.
+  4. **The disk budget.** Above `hard_limit`, the oldest ready hours across the sensors go,
+     oldest first, until usage is below `soft_limit`. A sensor gives no more hours after its
+     first one that isn't ready, so its data is never deleted out of order.
+     - **The newest day of raw data is never deleted for the budget.** Found while testing: on a
+       development machine whose disk other programs had filled to 98 %, a run deleted every
+       raw hour and still couldn't reach the limit. On a shared disk, deleting it all wouldn't
+       help, and `dump` and `reprocess` would lose the recent past. The sensors'
+       `min_free_disk` guard (spec 06 §5) remains the last line. `[retention] raw` may still be
+       shorter than a day.
+     - A percentage measures the file system (D-061) through `statvfs`; a size walks the data
+       folder, and only when a limit is a size, so the usual run reads no folders at all. The
+       space freed is counted as the files' sizes.
+     - Still above the soft limit after all of that: a warning says what is left.
+  5. **When.** `driveby run` prunes after it writes the reports, under the run lock, and keeps
+     the counts in `state/last-run.json`; `driveby status` shows them. `driveby prune` takes the
+     run lock (exit 3 if held). `--dry-run` lists each hour, its size, and why, and deletes
+     nothing.
+  6. **The soft limit warns** in `driveby status` (as before), as a warning line from `driveby run`
+     (the journal), and as a note in the local run and rolling reports, which show the present.
+     It isn't in calendar reports, which show the past, or in published copies, where it is the
+     owner's business.
+  7. **`driveby reprocess --from --to`** (times as for `report`, in the report time zone) takes
+     the run lock.
+     - It summarizes again every segment in the period that has a summary and still has its
+       sealed raw data, with the current feeds and rules. Segments not yet summarized are left
+       to the run; summaries whose raw data was pruned are kept and counted.
+     - **Each new summary keeps the old one's novelty.** What was new when it arrived stays new,
+       and nothing becomes new for having been read again. Keys only the new rules or feeds
+       produce are added to the first-seen sets without being shown as new.
+     - Rollups over the period are rebuilt by the run's own rule (a rollup older than its
+       inputs), as far as the oldest segment not yet summarized.
+     - Every run, calendar, and rolling report in the reports folder whose period overlaps is
+       written again, at its path, with its comparison and links, and its published copy.
+       Reports made on request are left: `driveby report` makes them again.
+     - Its line: `driveby reprocess: 288 segments summarized again (12 kept as they were: their
+       raw data was pruned), 30 rollups, 14 reports`.
+  8. Every command is now built, so `driveby` no longer has a "not built yet" answer.
+- Why: Spec 09 §6–7 and D-015, built. Deleting only summarized hours means pruning never loses
+  anything a report needs. Going oldest first per sensor, and stopping at a sensor's first hour
+  that isn't ready, keeps what is left a contiguous recent span. The one-day floor trades a little
+  disk for not destroying data in the case where destroying it can't help. Keeping the old novelty
+  is the only way reprocessing can't invent "new" findings in the past.

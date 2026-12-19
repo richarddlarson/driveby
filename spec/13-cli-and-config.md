@@ -116,6 +116,17 @@ age, size, entries, license. Both warn about unknown names in `[feeds] disabled`
 - **`driveby config check`** checks the publishing key files (there, readable only by their
   owner, `driveby`'s), and warns when the listener records the viewer's port.
 
+**As built (R-018, D-076).**
+- **`driveby run`** prunes after writing its reports (spec 09 §7). Its line adds `N raw hours
+  pruned (size)`, and the soft limit prints as `driveby run: warning: …` without failing the run.
+- **`driveby prune [--dry-run]`** takes the run lock (exit 3 if held). It lists each hour deleted
+  (or that would be): sensor, local start, size, and why. Then `driveby prune: deleted 12 raw
+  hours (3.4 GiB): 4 older than retention.raw, 8 for the disk budget`.
+- **`driveby reprocess --from TIME --to TIME`** takes the run lock (exit 3), and exits 2 for times
+  it can't read or `--from` not before `--to`. It prints `driveby reprocess: N segments
+  summarized again (M kept as they were: their raw data was pruned), R rollups, W reports`.
+- `driveby status` adds `pruned N raw hours` to the last run's line.
+
 **Output.** Everything printed to a terminal passes through one sanitizer that escapes control
 characters, bidirectional overrides, and invalid UTF-8 (D-039). `--json` outputs are JSON with the
 same escaping. Exit codes: 0 success; 1 failure; 2 configuration error; 3 another run holds the lock

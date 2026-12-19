@@ -208,6 +208,13 @@ the newest two kept.
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period
 from raw data with the current feeds and rules (for example after adding a key for a better geo
 database), and regenerates the affected reports. Where raw data was pruned, the old summaries stay.
+As built (R-018, D-076):
+- Only segments that already have a summary are summarized again; the run does the others.
+- Each new summary keeps the old one's novelty, so nothing becomes "new" for having been read
+  twice.
+- Rollups are rebuilt by the run's rule (older than their inputs).
+- Every run, calendar, and rolling report overlapping the period is written again, with its
+  published copy.
 
 ## 7. Retention and the disk budget (D-015)
 - `[retention] raw = "forever"` (default) or a duration such as `"400d"`.
@@ -223,6 +230,19 @@ database), and regenerates the affected reports. Where raw data was pruned, the 
   `[retention] run_reports` setting was dropped for it, D-075.)
 - The sensors' own `min_free_disk` guard (spec 06 §5) is the last line: it keeps them recording
   metadata even if pruning falls behind.
+
+**As built (R-018, D-076).**
+- An hour folder is pruned only when it is *ready*: over, every file sealed, every segment
+  summarized. Deleting goes through folder descriptors (D-062), removes only segment names, and
+  then the folders left empty.
+- `raw` deletes ready hours that ended longer ago.
+- Above `hard_limit`, the oldest ready hours go across the sensors until below `soft_limit`. A
+  sensor stops giving hours at its first one that isn't ready, and **the newest day of raw data
+  is never deleted for the budget**. A size limit walks the data folder only when a limit is a
+  size.
+- `driveby run` prunes after writing its reports. `driveby prune [--dry-run]` does the same on
+  request.
+- The soft limit warns in `status`, in the run's log, and in the local run and rolling reports.
 
 ## 8. Reading data by hand
 Everything is readable with standard tools:

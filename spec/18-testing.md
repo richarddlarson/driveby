@@ -154,6 +154,19 @@ R-017 (D-075) added the following:
   force-pushed); S3 signatures against Amazon's documented examples and HMAC against RFC 4231,
   and a fake bucket that sees only changed files; the Caddyfile's CSP.
 
+R-018 (D-076) added the following:
+- `reprocessing_uses_new_feeds_and_pruning_keeps_the_summaries` (a command test) runs `driveby
+  run`, installs a country database, and checks that `driveby reprocess` applies it to the
+  summaries and the rolling reports while keeping each summary's novelty.
+  - Then `driveby prune --dry-run` deletes nothing, and with `raw = "1h"` `driveby prune` deletes
+    every raw hour and its empty folders while keeping every summary.
+  - Then `reprocess` keeps the summaries as they are.
+- Unit tests plan the deletions: ready old hours go; the budget takes the oldest across sensors,
+  stops at a sensor's first hour that isn't ready, honors size limits by DriveBy's own data, and
+  never takes the newest day.
+- The command tests and the report corpus set size limits, so the disk of the machine that runs
+  them can't change what they do.
+
 ## 7. Packaging and deployment checks
 - `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
   units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.

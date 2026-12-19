@@ -111,6 +111,62 @@ pub fn update(config: &Config, through: Micros, now: Micros) -> Outcome {
     out
 }
 
+/// Writes again every report in the reports folder whose period overlaps `[start, end)`, after
+/// `driveby reprocess` (R-018), with its published copy. Reports made on request are left as
+/// they are: `driveby report` makes them again.
+pub fn rewrite(config: &Config, start: Micros, end: Micros, now: Micros) -> Outcome {
+    let mut out = Outcome::default();
+    let lock = match lock_reports(&config.storage.data_dir, LOCK_WAIT * 2) {
+        Ok(lock) => lock,
+        Err(e) => {
+            out.errors.push(format!("reports: {e}"));
+            return out;
+        }
+    };
+    let mut shared = match Shared::new(config, now) {
+        Ok(s) => s,
+        Err(e) => {
+            out.errors.push(format!("reports: {e}"));
+            return out;
+        }
+    };
+    let (mut manifest, problem) = Manifest::load(&shared.dir);
+    shared.errors.extend(problem);
+    let tz = shared.tz().clone();
+    let affected: Vec<Entry> = manifest
+        .reports
+        .iter()
+        .filter(|e| e.kind != "custom" && e.start < end && e.end > start)
+        .cloned()
+        .collect();
+    for entry in &affected {
+        let job = job_for(entry, &manifest, &tz, true);
+        match write(&mut shared, &job) {
+            Ok(Some(w)) => {
+                out.written += 1;
+                if let Some(entry) = w.entry {
+                    manifest.put(entry);
+                }
+            }
+            Ok(None) => {}
+            Err(e) => out.errors.push(format!("reports: {e}")),
+        }
+    }
+    if out.written > 0 {
+        if let Err(e) = manifest.save(&shared.dir) {
+            shared.errors.push(format!("manifest.json: {e}"));
+        }
+        if let Err(e) = index::write(&shared, &manifest) {
+            shared.errors.push(format!("index.html: {e}"));
+        }
+    }
+    out.published = published::sync(&mut shared, &manifest, PUBLISH_PER_RUN);
+    drop(lock);
+    out.errors
+        .extend(shared.errors.into_iter().map(|e| format!("reports: {e}")));
+    out
+}
+
 /// The job that writes `entry`'s report again (into the reports folder only if `local`), as it
 /// was first written: the same period, label, path, comparison, and link to the one before.
 pub(crate) fn job_for<'a>(

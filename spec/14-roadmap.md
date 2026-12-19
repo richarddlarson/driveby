@@ -185,10 +185,22 @@ so the default moved to 9443 and `config check` warns of a clash. Caddy isn't in
 the Caddyfile is checked only by a test of its policy, and SSH publishing only up to the command
 line (rsync and git were tested against local folders).
 
-**Next:** R-018 (retention, the disk budget, and reprocessing).
+**R-018 is done** (D-076, Proposed):
+- `driveby prune [--dry-run]`, run after every `driveby run`, deletes raw hours only once they
+  are sealed and summarized: by `[retention] raw`, and above the hard limit, oldest first down to
+  the soft limit, but never the newest day;
+- the soft limit warns in the run's log and in the local run and rolling reports;
+- `driveby reprocess --from --to` summarizes again with the current feeds and rules, keeping what
+  was new, and rewrites the rollups and the reports over the period.
+
+Found while building it: this machine's disk is 98 % full. The first test run deleted every raw
+hour for the budget, which is why the budget now keeps the newest day, and why the tests set
+size limits.
+
+**Next:** R-019 (LAN context).
 
 Waiting on the owner:
-- D-075.
+- D-075, D-076.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -329,7 +341,8 @@ moves there (newest first) and is replaced by the new one.
   redacted copies; `driveby-publish.service`; the Caddyfile (port 9443).
 
 ### R-018 — Retention, the disk budget, and reprocessing
-- **Status:** Planned. Spec 09 §7, §6.
+- **Status:** Done (2026-12-19, D-076, Proposed). Spec 09 §7, §6. `driveby prune`, the prune step
+  of `driveby run`, the soft-limit notes, and `driveby reprocess`.
 
 ### R-019 — LAN context
 - **Status:** Planned. Spec 07 §5, 11 §8. The owner: "the reporting portion of the app would know
