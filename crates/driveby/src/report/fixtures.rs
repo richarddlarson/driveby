@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use driveby_record::event::{Bytes, Close, Conn, ConnId, Dgram, Mode};
+use driveby_record::event::{Bytes, Close, Conn, ConnId, Dgram, ListenStats, Mode, Stats};
 use driveby_record::{Event, JsonlWriter, Micros, SegmentLength, Source, now_micros};
 
 use crate::feeds::testdb;
@@ -264,6 +264,25 @@ fn records(end: Micros, hours: u64) -> Vec<Event> {
             }
         }
     }
+    // The listener's minutes, with a 90-minute outage six hours before the end: nothing is
+    // recorded while it is down.
+    let down = end - 6 * HOUR..end - 6 * HOUR + 90 * MIN;
+    out.retain(|e| !down.contains(&e.ts()));
+    let mut minute = start + MIN;
+    while minute < end {
+        if !down.contains(&minute) {
+            out.push(Event::Stats(Stats {
+                v: 1,
+                ts: minute,
+                seq: 0,
+                period: MIN,
+                listen: Some(ListenStats::default()),
+                capture: None,
+            }));
+        }
+        minute += MIN;
+    }
+    out.sort_by_key(|e| crate::summary::Builder::time_of(e).max(e.ts()));
     out
 }
 
@@ -367,8 +386,9 @@ fn config(dir: &Path) -> driveby_config::Config {
     driveby_config::parse(text.as_bytes()).unwrap().config
 }
 
-/// Builds the corpus's reports in `$DRIVEBY_REPORT_FIXTURES`: `reports/custom/*.html` with the
-/// UI beside them, `reports/standalone.html`, and `reports/cut.html` (a tiny size budget).
+/// Builds the corpus's reports in `$DRIVEBY_REPORT_FIXTURES`: what `driveby run` writes (the
+/// index, `periods/`, `latest/`), `reports/custom/*.html` with the UI beside them,
+/// `reports/standalone.html`, and `reports/cut.html` (a tiny size budget).
 #[test]
 #[ignore = "run by cargo xtask ui, for the browser tests"]
 fn report_corpus() {

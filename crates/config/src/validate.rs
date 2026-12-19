@@ -374,11 +374,47 @@ fn capture(config: &Config, p: &mut Problems) {
     }
 }
 
+/// The calendar periods a report can cover (spec 12 §2, D-020).
+pub const CALENDAR_UNITS: [&str; 13] = [
+    "15m", "30m", "1h", "2h", "3h", "4h", "6h", "12h", "day", "week", "month", "quarter", "year",
+];
+
+/// Whether `text` is a duration as `--last` takes it: a positive number and `m`, `h`, `d`, `w`,
+/// `mo`, or `y`.
+pub fn is_duration(text: &str) -> bool {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let (number, unit) = text.split_at(digits);
+    number.parse::<u32>().is_ok_and(|n| n > 0) && ["m", "h", "d", "w", "mo", "y"].contains(&unit)
+}
+
 fn other(config: &Config, p: &mut Problems) {
-    if config.reports.time_zone.is_empty() {
+    let reports = &config.reports;
+    if reports.time_zone.is_empty() {
         p.error(
             "reports.time_zone",
             "name a time zone, such as \"UTC\" or \"America/Chicago\"",
+        );
+    }
+    for (i, unit) in reports.calendar.iter().enumerate() {
+        if !CALENDAR_UNITS.contains(&unit.as_str()) {
+            p.error(
+                format!("reports.calendar[{i}]"),
+                format!("use one of {}", CALENDAR_UNITS.join(", ")),
+            );
+        }
+    }
+    for (i, window) in reports.rolling.iter().enumerate() {
+        if window != "all" && !is_duration(window) {
+            p.error(
+                format!("reports.rolling[{i}]"),
+                "use a duration such as \"24h\", \"7d\", or \"1mo\", or \"all\"",
+            );
+        }
+    }
+    if !is_duration(&reports.keep_runs) {
+        p.error(
+            "reports.keep_runs",
+            "use a duration such as \"7d\" or \"2w\"",
         );
     }
     let resolver = &config.lookups.resolver;
@@ -613,6 +649,10 @@ mod tests {
                hard_limit = "80%"
                [capture]
                interfaces = ["eth0", "../x"]
+               [reports]
+               calendar = ["day", "fortnight"]
+               rolling = ["all", "24", "7d"]
+               keep_runs = "forever"
                [listen.preset.Mine]
                framing = "line"
                greeting = '\q'"#,
@@ -632,6 +672,9 @@ mod tests {
                 "listen.preset.Mine",
                 "listen.preset.Mine",
                 "capture.interfaces[1]",
+                "reports.calendar[1]",
+                "reports.rolling[1]",
+                "reports.keep_runs",
             ],
             "{found:?}"
         );

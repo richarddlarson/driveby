@@ -19,6 +19,7 @@ mod pipeline;
 mod rawdir;
 mod report;
 mod rules;
+mod schedule;
 mod seal;
 mod show;
 mod sketch;
@@ -59,7 +60,7 @@ enum Command {
     /// Validate or show the configuration
     #[command(subcommand)]
     Config(ConfigCommand),
-    /// What the timer runs: seal, summarize, roll up (then report, publish, prune: R-016 to R-018)
+    /// What the timer runs: seal, summarize, roll up, report (then publish, prune: R-017, R-018)
     Run {
         /// Exit quietly with success if another run holds the lock
         #[arg(long)]
@@ -284,6 +285,7 @@ fn main() -> ExitCode {
             return with_config(&|l| report::run(&l.config, &options));
         }
         Command::Seal => return with_config(&|l| pipeline::run(&l.config, true, false)),
+        Command::Schedule => return with_config(&|l| schedule::run(&l.config)),
         Command::Run { quiet_if_locked } => {
             return with_config(&|l| pipeline::run(&l.config, false, *quiet_if_locked));
         }

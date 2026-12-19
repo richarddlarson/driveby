@@ -679,3 +679,77 @@ fn a_report_is_written_from_the_summaries() {
     assert!(!page.contains("src=\""));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_run_writes_the_reports_that_are_due() {
+    let dir = temp("periodic");
+    let config = write_config(&dir, &dir);
+    record_past(&dir);
+    let run = driveby(&config, &["run"]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{stderr}");
+    let stdout = String::from_utf8(run.stdout).unwrap();
+    assert!(!stdout.contains(" 0 reports"), "{stdout}");
+
+    let reports = dir.join("reports");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(reports.join("manifest.json")).unwrap()).unwrap();
+    let entries = manifest["reports"].as_array().unwrap();
+    let kinds: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|e| {
+            (
+                e["kind"].as_str().unwrap(),
+                e["unit"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    // The hour three hours ago is closed and complete; every rolling window has data.
+    assert!(kinds.contains(&("calendar", "1h")), "{kinds:?}");
+    for window in ["1h", "24h", "7d", "30d", "all"] {
+        let expected = window != "1h";
+        assert_eq!(
+            kinds.contains(&("rolling", window)),
+            expected,
+            "{window}: {kinds:?}"
+        );
+    }
+    for entry in entries {
+        let path = reports.join(entry["path"].as_str().unwrap());
+        let page = std::fs::read_to_string(&path).unwrap();
+        assert!(page.contains("\"links\":{\"index\":\"../"), "{path:?}");
+    }
+    let index = std::fs::read_to_string(reports.join("index.html")).unwrap();
+    assert!(index.contains("\"page\":\"index\""));
+    assert!(index.contains("src=\"assets/app-"));
+    assert_eq!(files_named(&reports.join("assets"), "").len(), 2);
+
+    // Nothing new: nothing written.
+    let again = driveby(&config, &["run"]);
+    let stdout = String::from_utf8(again.stdout).unwrap();
+    assert!(stdout.contains(" 0 reports"), "{stdout}");
+
+    // A calendar period on request goes where the run would put it, and in the manifest.
+    let hour = entries.iter().find(|e| e["unit"] == "1h").unwrap()["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    std::fs::remove_file(reports.join(&hour)).unwrap();
+    let start = entries.iter().find(|e| e["unit"] == "1h").unwrap()["start"]
+        .as_u64()
+        .unwrap();
+    let at = jiff::Timestamp::from_microsecond(i64::try_from(start).unwrap())
+        .unwrap()
+        .to_string();
+    let one = driveby(&config, &["report", "--period", "1h", "--at", &at]);
+    assert!(
+        one.status.success(),
+        "{}",
+        String::from_utf8_lossy(&one.stderr)
+    );
+    assert_eq!(
+        PathBuf::from(String::from_utf8(one.stdout).unwrap().trim()),
+        reports.join(&hour)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

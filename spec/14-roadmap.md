@@ -139,9 +139,39 @@ Found while building it:
   is now built in the temporary folder, not under `target/`). A data folder there would never
   seal; `driveby init` and `config check` could test for it (a candidate for R-016 or later).
 
-**Next:** R-016 (report periods, the index, and scheduling).
+At the owner's word, `ci-shipper` merged PR #16 once CI was green; WebKit passed its first
+run there. Then the owner started R-016. They chose to keep run reports for 7 days, and an index
+built by the report's own UI.
+
+**R-016 is done** (D-074, Proposed):
+- `driveby run` writes:
+  - a run report when something new arrived;
+  - closed calendar periods, oldest first, at most 100 a run;
+  - the rolling windows;
+  - the manifest and the index.
+
+  It writes only what every sensor's summaries complete, then deletes old run reports and unused
+  UI files.
+- links from each report to the index and to the report before it, as relative paths checked
+  twice;
+- the index: rolling cards with trend lines, a month calendar of days, period tables, and recent
+  runs;
+- outages, from a new `sensor` series of minutes up: shaded on the timeline and told in the tale;
+- `driveby schedule`, `driveby-run.service` and its timer (exposure 0.2), and checks for
+  `[reports]` values.
+
+Found while building it:
+- the hour a clock is turned back happens twice, so hourly reports there carry the offset in
+  their names;
+- a page never links forward to a report that may not come, so "Next" appears only when that
+  report already existed;
+- as a container's PID 1, `driveby schedule` would ignore SIGTERM, so the compose file will set
+  `init: true`.
+
+**Next:** R-017 (publishing and the viewer).
 
 Waiting on the owner:
+- D-074;
 - WebKit's browser tests need one system library on the development machine:
   `sudo apt-get install libavif16`. Until then the local gate runs Chromium and Firefox
   (`DRIVEBY_E2E_BROWSERS="chromium firefox"`), and CI runs all three.
@@ -276,7 +306,8 @@ moves there (newest first) and is replaced by the new one.
   with the browser tests, the safety test.
 
 ### R-016 — Report periods, the index, and scheduling
-- **Status:** Planned. Spec 12 §2, §4; 13 §2. Run, calendar, rolling, and custom reports; the
+- **Status:** Done (2026-12-19, D-074, Proposed); run reports kept 7 days and the index in the
+  report's UI (the owner's choices). Spec 12 §2, §4; 13 §2. Run, calendar, rolling, and custom reports; the
   index; the timers; `driveby run`'s lock.
 
 ### R-017 — Publishing and the viewer

@@ -132,8 +132,23 @@ export interface Feed {
   attribution: string | null;
 }
 
+/** Links to other reports (R-016, D-074): relative paths DriveBy wrote, checked by {@link safeLink}. */
+export interface Links {
+  index: string | null;
+  previous: string | null;
+  next: string | null;
+}
+
+/** The kinds of report (spec 12 §2). */
+export const KINDS = ['run', 'calendar', 'rolling', 'custom'] as const;
+export type Kind = (typeof KINDS)[number];
+
 export interface ReportData {
   schema: typeof DATA_SCHEMA;
+  kind: Kind;
+  links: Links;
+  /** How many sensors' data the report holds. */
+  sensors: number;
   title: string;
   sensor: string;
   version: string;
@@ -159,6 +174,148 @@ export interface ReportData {
 }
 
 export type DataResult = { ok: true; data: ReportData } | { ok: false; error: string };
+
+/** A report's numbers, as the index lists them. */
+export interface Headline {
+  connections: number;
+  datagrams: number;
+  packets: number;
+  sources: number;
+  countries: number;
+  networks: number;
+  categories: Record<string, number>;
+  /** Arrivals over the period in a few steps, for a trend line. */
+  spark: number[];
+}
+
+export interface IndexEntry {
+  kind: Kind;
+  /** The calendar unit (`day`) or rolling window (`24h`); empty for the others. */
+  unit: string;
+  path: string;
+  start: number;
+  end: number;
+  label: string;
+  cut: boolean;
+  headline: Headline;
+}
+
+/** The index page's data (`reports/index.html`). */
+export interface IndexData {
+  title: string;
+  sensor: string;
+  version: string;
+  generated: number;
+  time_zone: string;
+  sensors: number;
+  reports: IndexEntry[];
+}
+
+export type PageResult =
+  | { ok: true; page: 'report'; data: ReportData }
+  | { ok: true; page: 'index'; data: IndexData }
+  | { ok: false; error: string };
+
+/**
+ * A link DriveBy could have written: a relative path of plain names (letters, digits, `-`, `_`,
+ * `.`, none starting with a dot) ending in `.html`, after any number of `../`. No scheme, no
+ * query, no fragment, no absolute path: a link can only go to another report.
+ */
+export function safeLink(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 300) return null;
+  return /^(?:\.\.\/)*(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.html$/.test(
+    value,
+  )
+    ? value
+    : null;
+}
+
+function link(value: unknown): string {
+  const ok = safeLink(value);
+  if (ok === null) throw new Shape();
+  return ok;
+}
+
+function kind(value: unknown): Kind {
+  const k = str(value);
+  if (!(KINDS as readonly string[]).includes(k)) throw new Shape();
+  return k as Kind;
+}
+
+function links(value: unknown): Links {
+  const l = isRecord(value) ? value : {};
+  return { index: safeLink(l.index), previous: safeLink(l.previous), next: safeLink(l.next) };
+}
+
+function headline(value: unknown): Headline {
+  const h = rec(value);
+  return {
+    connections: num(h.connections),
+    datagrams: num(h.datagrams),
+    packets: num(h.packets),
+    sources: num(h.sources),
+    countries: num(h.countries),
+    networks: num(h.networks),
+    categories: dict(h.categories, num),
+    spark: arr(h.spark).map(num),
+  };
+}
+
+function indexEntry(value: unknown): IndexEntry {
+  const e = rec(value);
+  return {
+    kind: kind(e.kind),
+    unit: optStr(e.unit) ?? '',
+    path: link(e.path),
+    start: num(e.start),
+    end: num(e.end),
+    label: str(e.label),
+    cut: e.cut === true,
+    headline: headline(e.headline),
+  };
+}
+
+/** Check that a parsed value has the shape of {@link IndexData}. */
+export function parseIndexData(value: unknown): PageResult {
+  if (!isRecord(value) || value.schema !== DATA_SCHEMA) {
+    return { ok: false, error: 'This index was made by a different version of DriveBy.' };
+  }
+  try {
+    return {
+      ok: true,
+      page: 'index',
+      data: {
+        title: str(value.title),
+        sensor: str(value.sensor),
+        version: str(value.version),
+        generated: num(value.generated),
+        time_zone: str(value.time_zone),
+        sensors: num(value.sensors ?? 1),
+        reports: each(value.reports, indexEntry),
+      },
+    };
+  } catch (e) {
+    if (e instanceof Shape) return { ok: false, error: 'The index data is incomplete.' };
+    throw e;
+  }
+}
+
+/** Read the page's embedded data: a report's, or the index's. */
+export function readPage(doc: Pick<Document, 'getElementById'>): PageResult {
+  const element = doc.getElementById(DATA_ELEMENT_ID);
+  if (!element) {
+    return { ok: false, error: 'This page has no report data.' };
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(element.textContent ?? '');
+  } catch {
+    return { ok: false, error: "This page's report data is not valid JSON." };
+  }
+  if (isRecord(value) && value.page === 'index') return parseIndexData(value);
+  const report = parseReportData(value);
+  return report.ok ? { ok: true, page: 'report', data: report.data } : report;
+}
 
 /** Read and check the page's embedded report data. */
 export function readReportData(doc: Pick<Document, 'getElementById'>): DataResult {
@@ -405,6 +562,9 @@ export function parseReportData(value: unknown): DataResult {
     const period = rec(value.period);
     const data: ReportData = {
       schema: DATA_SCHEMA,
+      kind: value.kind === undefined ? 'custom' : kind(value.kind),
+      links: links(value.links),
+      sensors: num(value.sensors ?? 1),
       title: str(value.title),
       sensor: str(value.sensor),
       version: str(value.version),

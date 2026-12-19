@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DATA_ELEMENT_ID, parseReportData, readReportData } from './data';
+import { DATA_ELEMENT_ID, parseIndexData, parseReportData, readReportData, safeLink } from './data';
 import { RAW } from './testdata';
 
 function page(text: string | null) {
@@ -71,5 +71,91 @@ describe('parseReportData', () => {
     if (!result.ok) throw new Error(result.error);
     expect(Object.getPrototypeOf(result.data.novelty)).toBeNull();
     expect(Object.keys(result.data.novelty)).toContain('__proto__');
+  });
+});
+
+describe('links to other reports', () => {
+  it('accept only relative paths to report pages', () => {
+    for (const good of [
+      'index.html',
+      '../../../../index.html',
+      'periods/day/2026/12/18.html',
+      'periods/1h/2026/11/01/0100-0500.html',
+      '../latest/24h.html',
+    ]) {
+      expect(safeLink(good)).toBe(good);
+    }
+    for (const bad of [
+      ['java', 'script:alert(1)//.html'].join(''),
+      'https://192.0.2.1/x.html',
+      '//192.0.2.1/x.html',
+      '/etc/x.html',
+      'a/../../x.html',
+      'a/.hidden.html',
+      'x.html?q=1',
+      'x.html#top',
+      'x.htm',
+      'a b.html',
+      'data:text/html,x.html',
+      '',
+      42,
+    ]) {
+      expect(safeLink(bad)).toBeNull();
+    }
+  });
+
+  it('are dropped from a report when they are not safe', () => {
+    const r = parseReportData({
+      ...RAW,
+      kind: 'calendar',
+      links: { index: '../index.html', previous: ['java', 'script:x.html'].join(''), next: 7 },
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.links).toEqual({ index: '../index.html', previous: null, next: null });
+    expect(r.data.kind).toBe('calendar');
+  });
+
+  it('drop an index entry whose path is not safe', () => {
+    const headline = {
+      connections: 1,
+      datagrams: 0,
+      packets: 0,
+      sources: 1,
+      countries: 1,
+      networks: 1,
+      categories: {},
+    };
+    const r = parseIndexData({
+      schema: 1,
+      page: 'index',
+      title: 't',
+      sensor: 's',
+      version: 'v',
+      generated: 0,
+      time_zone: 'UTC',
+      reports: [
+        {
+          kind: 'rolling',
+          unit: '24h',
+          path: 'latest/24h.html',
+          start: 0,
+          end: 1,
+          label: 'x',
+          headline,
+        },
+        {
+          kind: 'rolling',
+          unit: '7d',
+          path: 'https://192.0.2.1/x.html',
+          start: 0,
+          end: 1,
+          label: 'x',
+          headline,
+        },
+        { kind: 'weird', path: 'latest/1h.html', start: 0, end: 1, label: 'x', headline },
+      ],
+    });
+    if (!r.ok || r.page !== 'index') throw new Error('not an index');
+    expect(r.data.reports.map((e) => e.path)).toEqual(['latest/24h.html']);
   });
 });

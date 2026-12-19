@@ -2,6 +2,7 @@
 // the report's numbers. No model and no network: the same data always tells the same tale, and
 // nothing in the traffic can steer it. Names from traffic and feeds go in clipped and escaped.
 
+import { uptime, worthSaying } from './uptime';
 import { CATEGORIES, SEVERITIES, category } from './categories';
 import type { ReportData, Row } from './data';
 import { change, count, duration, percent } from './format';
@@ -62,10 +63,13 @@ export function tale(data: ReportData, countryName: (code: string) => string): T
   const events = t.connections + t.datagrams;
   const length = data.period.end - data.period.start;
   if (events === 0) {
-    return {
-      headline: `A silent period: nothing arrived in ${duration(length)}.`,
-      paragraphs: [],
-    };
+    const up = uptime(data);
+    return worthSaying(up)
+      ? {
+          headline: `Nothing arrived in ${duration(length)}, but the sensor was not recording for ${duration(up.down * 60_000)} of it.`,
+          paragraphs: [],
+        }
+      : { headline: `A silent period: nothing arrived in ${duration(length)}.`, paragraphs: [] };
   }
   const paragraphs: string[] = [];
 
@@ -163,6 +167,16 @@ export function tale(data: ReportData, countryName: (code: string) => string): T
     });
   if (fresh.length > 0) {
     paragraphs.push(`New on this sensor: ${list(fresh)}.`);
+  }
+  const up = uptime(data);
+  if (worthSaying(up)) {
+    const who =
+      data.sensors > 1
+        ? 'The sensors were not recording for a combined'
+        : 'The sensor was not recording for';
+    paragraphs.push(
+      `${who} ${duration(up.down * 60_000)} (${percent(up.down, up.expected)} of the period); nothing that arrived then was seen.`,
+    );
   }
   const burst = [...data.bursts].sort(
     (a, b) => b.count / Math.max(1, b.median) - a.count / Math.max(1, a.median),

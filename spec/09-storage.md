@@ -200,7 +200,8 @@ series, samples by category (20) and by rule (`rule:<id>`, 5) in place of `uncla
 hour rollups and longer `bursts`; the format stayed 1. **R-015 (D-073)** added the `cube`
 dimension (category, country, network, port, protocol, and source type together, for the report's
 filters), each source row's counts by category, and the dimensions `crawler_verified` and
-`crawler_unverified`; the format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
+`crawler_unverified`; the format stayed 1. **R-016 (D-074)** added the `sensor` series: minutes
+with a `stats` event, by source (`listen`, `capture`), from which reports find outages. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
 the newest two kept.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period

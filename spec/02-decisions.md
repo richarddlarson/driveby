@@ -95,6 +95,7 @@ Template:
 - [D-071](#d-071--feeds-and-offline-enrichment-as-built-r-013) Feeds and offline enrichment as built (R-013)
 - [D-072](#d-072--rule-pack-classification-and-whats-new-as-built-r-014) Rule pack, classification, and what's new as built (R-014)
 - [D-073](#d-073--the-report-ui-and-driveby-report-as-built-r-015) The report UI and `driveby report` as built (R-015)
+- [D-074](#d-074--report-periods-the-index-and-scheduling-as-built-r-016) Report periods, the index, and scheduling as built (R-016)
 <!-- index:end -->
 
 ---
@@ -1656,3 +1657,96 @@ Template:
   the strictest that works from `file://` and over HTTPS, and the browser tests prove it on every
   change to the UI or to report generation.
 - The owner accepted it as written (2026-12-19).
+
+## D-074 — Report periods, the index, and scheduling as built (R-016)
+- Date: 2026-12-19
+- Status: Proposed
+- Decision:
+  1. **The owner's answers (2026-12-19).**
+     - Run reports are written only by runs that saw something new, and deleted after 7 days
+       (`[reports] keep_runs`, a duration). Calendar, rolling, and custom reports are never
+       deleted by DriveBy.
+     - The index is built by the report's own UI and shares its looks.
+  2. **`driveby run` writes the reports that are due** (spec 12 §2), after sealing, summarizing,
+     and rolling up. It holds `state/reports.lock` while it writes; `driveby report` takes the
+     same lock and waits up to two minutes for it (a run waits up to one).
+     - **Complete through.** A report covers only data whose summaries are complete. For each
+       sensor that is the start of its oldest segment still waiting to be summarized, or else the
+       end of the last segment whose summary is due (a quiet or stopped sensor doesn't hold
+       reports back). The run uses the earliest of these over the sensors.
+     - **Run report:** from where the last one ended to "complete through", at most a day
+       (after a long pause the calendar reports cover the rest). The first covers the last
+       segment. It is named by its start in UTC: `runs/2026/12/18/20261218T1400Z.html`.
+     - **Calendar reports:** every closed period of each configured unit whose data is complete,
+       oldest first across the units, at most 100 a run, so a first run over a long history
+       catches up over several runs. A period with no summary at all gets no report. A period is
+       written once; `driveby reprocess` (R-018) writes it again.
+     - **Names** (spec 12 §4): `periods/day/2026/12/18.html`, `periods/week/2026-W51.html` (ISO
+       week and its year), `periods/month/2026-12.html`, `periods/quarter/2026-Q4.html`,
+       `periods/year/2026.html`. Shorter periods are named by their local start,
+       `periods/1h/2026/12/18/1400.html`. In the hour a clock is turned back, the name also
+       carries the offset (`0100-0500`), so the two hours don't share a file.
+     - **Labels:** `Friday 18 December 2026`, `Week 51 of 2026`, `December 2026`, `Q4 2026`,
+       `2026`, and `2026-12-18 14:00 to 15:00 CST` for shorter periods.
+     - **Rolling reports:** rebuilt when "complete through" has moved, ending there. `all`
+       starts at the oldest hour of data.
+     - **Comparisons:** a calendar period with the one before it (a 30-day November with a
+       31-day October); the others with the same length before them; `all` with nothing.
+     - `driveby report --period UNIT --at TIME` writes that calendar period's report where the
+       run would. `--last` and `--from --to` write `custom/`, and `--out` writes outside the
+       reports folder, out of the manifest.
+  3. **`reports/manifest.json`** lists every report in the reports folder with its kind, unit,
+     path, period, label, numbers, and the UI files it loads. It also records how far each kind
+     has got, and every UI file a report has loaded.
+     - A manifest that can't be read, or that names a path DriveBy couldn't have written, is
+       started again. It is never trusted in part.
+     - **Deleting:** run reports past `keep_runs`, then UI files that no report loads any more
+       (only names `app-<12 hex>.js|css` that the manifest has seen). Empty folders below `runs/`
+       go too.
+  4. **Links between reports.** Each report in the reports folder carries an "All reports" link
+     to the index, and a "Previous" link to the report before it of the same kind and unit.
+     "Next" is shown only when the next report already exists when the page is written: pages
+     are written once, and a page never links to a file that may not come.
+     - Links are relative paths DriveBy writes. The UI accepts only plain names ending in `.html`
+       after any `../` (no scheme, query, fragment, or absolute path), and drops anything else.
+       The browser tests check every link on every page against the same pattern.
+  5. **The index** (`reports/index.html`) is the report UI on data drawn from the manifest:
+     - a card for each rolling report: arrivals, sources, countries, its main categories, and a
+       trend line in at most 48 steps;
+     - a month calendar of day reports, where each day is a link and a bar shows its arrivals
+       against the busiest day;
+     - tables of the other calendar units (newest first, 25 at a time), the newest 100 run
+       reports, and reports made on request.
+
+     Periods shorter than a day are listed for their last 7 days only, so the page stays small.
+  6. **Outages** (spec 12 §2). Summaries gain a `sensor` series: minutes with a `stats` event, by
+     source (format still 1).
+     - A step with fewer than half its expected listener minutes is a gap. Gaps under five
+       minutes are ignored, since a minute's event can fall on either side of a boundary.
+     - The timeline shades the gaps and lists them. The tale says how long no sensor was
+       recording when that is at least five minutes and 1% of the period, and a silent period
+       caused by an outage doesn't call itself silent.
+     - Older summaries, without the series, claim nothing.
+  7. **`driveby schedule`** (containers): it runs `driveby run` 20 seconds after each segment
+     boundary, and the feed update at start and then daily, at a minute of the UTC day fixed by
+     the sensor's id.
+     - It sleeps at most a minute at a time, so a clock that jumps is noticed.
+     - As a container's PID 1 it would ignore SIGTERM, so the compose file (spec 16 §3) will run
+       it with `init: true`.
+  8. **`driveby-run.service` and `.timer`** (spec 16 §2):
+     - `Type=oneshot`, as `driveby`, writing only `/var/lib/driveby`;
+     - no network (`PrivateNetwork=yes`, `IPAddressDeny=any`, `AF_UNIX` only) until lookups or
+       publishing need it;
+     - `MemoryMax=1G`; exposure 0.2.
+
+     The timer fires at `*:00/5:20` for every segment length: a run with nothing closed does
+     nothing, so `driveby init` doesn't need to change it. Running the unit's settings under the
+     user manager, a run wrote 25 reports.
+  9. **Configuration checks:** `[reports] calendar` must name units from spec 12 §2, `rolling`
+     durations or `all`, and `keep_runs` a duration.
+  10. **Found:** a run that writes rolling reports rewrites them every few minutes, up to 2 MB
+      each. With the five default windows that is at most 10 MB of writes every 5 minutes.
+- Why: Spec 12 §2 and §4 and the roadmap's R-016, with the owner's answers. Writing only what is
+  complete means a report never changes once written. The catch-up limit keeps a run short. The
+  manifest makes the index and the deletions exact without reading the reports back. Links are
+  data DriveBy writes, checked twice, so a report can only lead to another report.

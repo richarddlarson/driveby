@@ -43,8 +43,10 @@ in the gate and CI (spec 18 §7). The units live in `deploy/systemd/`: `driveby-
 (R-007, exposure 1.5) and `driveby-capture.service` (R-008, exposure 1.4; `RestrictAddressFamilies=
 AF_PACKET` only, and no `ProcSubset=pid`, because the capture reads `ip_local_port_range` from
 `/proc/sys` at start); `driveby-firewall.service` (R-009, exposure 1.1; spec 07 §3), for
-all-ports mode only; and `driveby-feeds.service` with its timer (R-013, exposure 1.1; D-071). The
-reporter's other units come with their commands.
+all-ports mode only; `driveby-feeds.service` with its timer (R-013, exposure 1.1; D-071); and
+`driveby-run.service` with its timer (R-016, exposure 0.2; D-074). The run unit has no network
+(`PrivateNetwork=yes`) until lookups or publishing need it. It writes only `/var/lib/driveby`, and
+its timer fires at `*:00/5:20` whatever the segment length.
 
 Raspberry Pi: the same `.deb` (arm64) on 64-bit Raspberry Pi OS. `driveby init` lowers the default
 limits on machines with less than 2 GiB of memory (spec 19 §2).
@@ -56,7 +58,8 @@ limits on machines with less than 2 GiB of memory (spec 19 §2).
   `driveby-listen`, `cap_add: [NET_BIND_SERVICE]`, `cap_drop: [ALL]`), `capture` (`driveby-capture`,
   `cap_add: [NET_RAW]`, `network_mode: host`), and `report` (`driveby schedule`, no ports, no added
   capabilities). Every service: `read_only: true`, `security_opt: [no-new-privileges:true]`, memory
-  and PID limits, `tmpfs` for `/tmp`.
+  and PID limits, `tmpfs` for `/tmp`. `report` also sets `init: true`: as PID 1, `driveby
+  schedule` would ignore SIGTERM (D-074).
 - **Source addresses:** Docker's default port publishing (the userland proxy) replaces the source
   address with the bridge's. The listener therefore uses `network_mode: host` too (the default in
   the compose file); the documentation explains the alternative (`userland-proxy: false` in the

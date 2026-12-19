@@ -366,7 +366,7 @@ impl Default for CaptureConfig {
     }
 }
 
-/// `[reports]` (spec 12; checked fully by the reporter, R-016).
+/// `[reports]` (spec 12).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ReportsConfig {
@@ -380,6 +380,8 @@ pub struct ReportsConfig {
     pub rolling: Vec<String>,
     /// The most data embedded in one report.
     pub max_data: Size,
+    /// How long run reports are kept (a duration such as `7d`; D-074).
+    pub keep_runs: String,
 }
 
 impl Default for ReportsConfig {
@@ -392,6 +394,7 @@ impl Default for ReportsConfig {
                 .to_vec(),
             rolling: ["1h", "24h", "7d", "30d", "all"].map(String::from).to_vec(),
             max_data: Size(2_000_000),
+            keep_runs: "7d".to_owned(),
         }
     }
 }

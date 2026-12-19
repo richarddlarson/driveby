@@ -476,7 +476,7 @@ impl Builder {
     pub fn new(meta: Meta, step: Micros) -> Builder {
         let steps =
             usize::try_from(meta.end.saturating_sub(meta.start).div_ceil(step.max(1))).unwrap_or(0);
-        let series = ["transport", "port", "protocol", "category"]
+        let series = ["transport", "port", "protocol", "category", "sensor"]
             .into_iter()
             .map(|name| (name.to_owned(), Series::new(meta.start, step, steps)))
             .collect();
@@ -879,6 +879,15 @@ impl Builder {
                         self.summary.totals.packets.saturating_add(c.packets);
                 }
                 self.summary.health.add_stats(s);
+                // Minutes up, by source, over time: a report's gaps (R-016, D-074).
+                if let Some(series) = self.summary.series.get_mut("sensor") {
+                    if s.listen.is_some() {
+                        series.add("listen", at, 1);
+                    }
+                    if s.capture.is_some() {
+                        series.add("capture", at, 1);
+                    }
+                }
             }
             Event::Limits(l) => {
                 let limits = &mut self.summary.health.limits;

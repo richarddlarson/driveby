@@ -23,6 +23,18 @@ Which calendar units are generated is `[reports] calendar` (default `["1h", "day
 (and shows the gap on its timeline). Each report also compares its period with the previous period
 of the same length ("+38 % connections, 12 new countries").
 
+**As built (R-016, D-074).**
+- `driveby run` writes these once every sensor's summaries are complete for the period: a run
+  report only when something new arrived; calendar periods oldest first, at most 100 a run; and
+  rolling windows when the data has moved on.
+- Run reports are deleted after `[reports] keep_runs` (7 days, the owner's choice); no other kind
+  is deleted.
+- Calendar reports of periods shorter than a day are named by their local start, with the offset
+  added in the hour a clock is turned back. A week is named by its ISO week.
+- A calendar period is compared with the one before it.
+- Outages come from the minutes with a sensor `stats` event: gaps of at least five minutes are
+  shaded on the timeline, and the tale says how long no sensor was recording.
+
 ## 3. What a report shows
 Sections, in order; each can be collapsed, and each summary links to the detail behind it.
 1. **The tale.** A plain-language summary built from templates (D-041): volume and change, where it
@@ -76,7 +88,14 @@ reports/
 ```
 
 Every report page is one HTML file referencing the shared assets by relative path and containing
-its own data (§6). Changing DriveBy's version adds new hashed assets; old reports keep working with
+its own data (§6). As built (R-016, D-074):
+- Each page links to the index ("All reports") and to the report before it of the same kind. The
+  links are relative paths DriveBy writes, checked again by the UI.
+- The index is the report UI on the manifest's data, in the reader's chosen look. It shows cards
+  for the rolling reports with trend lines, a month calendar of days, tables of the other periods
+  and recent runs, and reports made on request.
+- `manifest.json` also records how far each kind of report has got, and the UI files reports
+  have loaded, so that files no report loads can be deleted. Changing DriveBy's version adds new hashed assets; old reports keep working with
 the old ones, which are deleted only when no report references them. `--standalone` writes a single
 file with the assets inlined, for sending one report to someone.
 
