@@ -774,3 +774,112 @@ footer {
     forced-color-adjust: none;
   }
 }
+
+/* Links to other reports, under a report's title (R-016). */
+.reports-nav {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.85rem;
+  margin-top: 0.15rem;
+}
+.reports-nav a,
+.index a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+
+/* The index (R-016). */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--gap);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.card-link {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.75rem var(--pad);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.card-link > a {
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+  color: inherit;
+}
+.card-link > a:hover .card-title,
+.card-link > a:focus-visible .card-title {
+  text-decoration: underline;
+}
+.card-title {
+  color: var(--accent);
+  font-weight: 600;
+}
+.card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.spark {
+  height: 40px;
+}
+.months {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--gap);
+}
+.month h3 {
+  font-size: 0.95rem;
+  margin: 0 0 0.4rem;
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.weekday {
+  font-size: 0.7rem;
+  color: var(--ink-2);
+  text-align: center;
+}
+.day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 2.4rem;
+  padding: 0.15rem 0.25rem;
+  font-size: 0.75rem;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  text-decoration: none;
+}
+.index a.day {
+  color: var(--ink);
+}
+.index a.day:hover,
+.index a.day:focus-visible {
+  border-color: var(--accent);
+}
+.day.empty {
+  color: var(--ink-2);
+  background: transparent;
+}
+.day-bar {
+  display: block;
+  height: 4px;
+  width: calc(max(var(--level, 0), 0.06) * 100%);
+  background: var(--accent);
+  border-radius: 2px;
+}
+@media (forced-colors: active) {
+  .day-bar {
+    background: CanvasText;
+  }
+}

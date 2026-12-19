@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine as _;
 use driveby_record::{Event, Micros};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::feeds::catalog::Feed;
 use crate::novelty::Burst;
@@ -77,6 +77,12 @@ pub const LEVELS: [Level; 5] = [
 
 /// What describes the report, besides the summary.
 pub struct Context<'a> {
+    /// The kind of report: `run`, `calendar`, `rolling`, or `custom` (spec 12 §2).
+    pub kind: &'a str,
+    /// Its links to other reports.
+    pub links: Links,
+    /// How many sensors' data it holds.
+    pub sensors: usize,
     /// The page's title.
     pub title: String,
     /// The sensors, joined.
@@ -99,6 +105,79 @@ pub struct Context<'a> {
     pub rules: &'a Pack,
     /// The feed catalog, for credits.
     pub feeds: &'a [Feed],
+}
+
+/// Where a report's navigation goes, relative to the page (R-016, D-074). The paths are ones
+/// DriveBy wrote, never anything from traffic; the UI checks their shape again.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Links {
+    /// The index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<String>,
+    /// The report before, of the same kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous: Option<String>,
+    /// The report after, of the same kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+}
+
+/// A report's numbers, for the manifest and the index (spec 12 §4).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Headline {
+    /// Connections.
+    pub connections: u64,
+    /// Datagrams.
+    pub datagrams: u64,
+    /// Packets captured.
+    pub packets: u64,
+    /// Distinct sources (an estimate).
+    pub sources: u64,
+    /// Countries.
+    pub countries: usize,
+    /// Networks.
+    pub networks: usize,
+    /// Arrivals by category.
+    #[serde(default)]
+    pub categories: BTreeMap<String, u64>,
+    /// Arrivals over the period in at most [`SPARK`] steps, for a small trend line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spark: Vec<u64>,
+}
+
+/// The most steps of a [`Headline`]'s trend line.
+pub const SPARK: usize = 48;
+
+/// `summary`'s numbers; with `spark`, its arrivals over time too.
+pub fn headline(summary: &Summary, spark: bool) -> Headline {
+    let t = totals(summary);
+    let mut out = Headline {
+        connections: t.connections,
+        datagrams: t.datagrams,
+        packets: t.packets,
+        sources: t.sources,
+        countries: t.countries,
+        networks: t.networks,
+        categories: summary.dimensions.get("category").map_or_default(|table| {
+            table
+                .sorted()
+                .into_iter()
+                .map(|(k, r)| (k.clone(), r.count))
+                .collect()
+        }),
+        spark: Vec::new(),
+    };
+    if spark && let Some(series) = summary.series.get("category") {
+        let mut steps = vec![0u64; series.len];
+        for counts in series.keys.values() {
+            for (sum, n) in steps.iter_mut().zip(counts) {
+                *sum = sum.saturating_add(*n);
+            }
+        }
+        let per = steps.len().div_ceil(SPARK).max(1);
+        out.spark = steps.chunks(per).map(|c| c.iter().sum()).collect();
+    }
+    out
 }
 
 #[derive(Serialize)]
@@ -256,6 +335,9 @@ struct HealthOut<'a> {
 #[derive(Serialize)]
 struct Data<'a> {
     schema: u32,
+    kind: &'a str,
+    links: &'a Links,
+    sensors: usize,
     title: &'a str,
     sensor: &'a str,
     version: &'a str,
@@ -584,6 +666,9 @@ fn at_level(summary: &Summary, ctx: &Context<'_>, level: Level, cut: bool) -> St
     });
     let data = Data {
         schema: SCHEMA,
+        kind: ctx.kind,
+        links: &ctx.links,
+        sensors: ctx.sensors,
         title: &ctx.title,
         sensor: &ctx.sensor,
         version: &ctx.version,

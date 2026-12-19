@@ -9,6 +9,8 @@
   import { count, timeFormatter } from '../lib/format';
   import { ui } from '../lib/state.svelte';
   import type { Column } from '../lib/table';
+  import { uptime } from '../lib/uptime';
+  import { duration } from '../lib/format';
 
   let { data }: { data: ReportData } = $props();
   const fmt = $derived(timeFormatter(data.time_zone));
@@ -16,6 +18,15 @@
   const DAY = 86_400_000;
   const HOUR = 3_600_000;
   const length = $derived(data.period.end - data.period.start);
+  const gaps = $derived(uptime(data).gaps);
+  const gapNote = $derived(
+    gaps.length === 0
+      ? ''
+      : `Shaded: no sensor recording (${gaps
+          .slice(0, 5)
+          .map((g) => `${fmt.time(g.start)}, ${duration(g.end - g.start)}`)
+          .join('; ')}${gaps.length > 5 ? `; and ${gaps.length - 5} more` : ''}).`,
+  );
 
   const keys = $derived(
     Object.keys(series?.keys ?? {})
@@ -86,7 +97,7 @@
           ...(f.from !== null && f.to !== null ? { startValue: f.from, endValue: f.to } : {}),
         },
       ],
-      series: keys.map((k) => ({
+      series: keys.map((k, n) => ({
         name: chartText(category(k).label),
         type: 'bar',
         stack: 'all',
@@ -95,6 +106,20 @@
         itemStyle: { color: theme.dark ? category(k).dark : category(k).light },
         emphasis: { focus: 'series' },
         data: times.map((t, i) => [t, series?.keys[k]?.[i] ?? 0]),
+        // The outages, shaded once, behind the bars.
+        ...(n === 0 && gaps.length > 0
+          ? {
+              markArea: {
+                silent: true,
+                itemStyle: { color: theme.dark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)' },
+                label: { show: true, position: 'insideTop', color: theme.ink2, fontSize: 11 },
+                data: gaps.map((g) => [
+                  { name: 'Not recording', xAxis: g.start },
+                  { xAxis: g.end },
+                ]),
+              },
+            }
+          : {}),
       })),
     };
   }
@@ -251,6 +276,7 @@
         />
       {/snippet}
     </Chart>
+    {#if gapNote}<p class="muted small">{gapNote}</p>{/if}
     {#if weekly}
       <Chart label="Records by hour of day and weekday" build={heat} height={260} />
     {/if}

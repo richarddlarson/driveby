@@ -1,12 +1,13 @@
 <script lang="ts">
   import FilterBar from './components/FilterBar.svelte';
+  import Look from './components/Look.svelte';
   import Panel from './components/Panel.svelte';
   import Profile from './components/Profile.svelte';
   import Viewer from './components/Viewer.svelte';
   import type { DataResult, ReportData, Row } from './lib/data';
   import { fromFragment, toFragment } from './lib/filters';
   import { timeFormatter } from './lib/format';
-  import { STYLES, applyLook, loadLook, toggleFilter, ui } from './lib/state.svelte';
+  import { loadLook, toggleFilter, ui } from './lib/state.svelte';
   import { clip } from './lib/text';
   import type { Item } from './lib/view';
   import Credits from './sections/Credits.svelte';
@@ -122,37 +123,15 @@
       <div class="title">
         <p class="brand">DriveBy</p>
         <h1>{clip(data.sensor, 80)} <span class="muted">· {clip(data.period.label, 120)}</span></h1>
+        {#if data.links.index || data.links.previous || data.links.next}
+          <nav class="reports-nav" aria-label="Other reports">
+            {#if data.links.index}<a href={data.links.index}>All reports</a>{/if}
+            {#if data.links.previous}<a href={data.links.previous} rel="prev">Previous</a>{/if}
+            {#if data.links.next}<a href={data.links.next} rel="next">Next</a>{/if}
+          </nav>
+        {/if}
       </div>
-      <div class="look" role="group" aria-label="Look">
-        <label>
-          <span class="visually-hidden">Style</span>
-          <select bind:value={ui.style} onchange={applyLook}>
-            {#each STYLES as s (s.key)}<option value={s.key}>{s.label}</option>{/each}
-          </select>
-        </label>
-        <div class="segmented" role="group" aria-label="Mode">
-          <button
-            type="button"
-            aria-pressed={ui.mode === 'dark'}
-            onclick={() => {
-              ui.mode = 'dark';
-              applyLook();
-            }}
-          >
-            Dark
-          </button>
-          <button
-            type="button"
-            aria-pressed={ui.mode === 'light'}
-            onclick={() => {
-              ui.mode = 'light';
-              applyLook();
-            }}
-          >
-            Light
-          </button>
-        </div>
-      </div>
+      <Look />
     </div>
     <nav aria-label="Sections">
       <ul>

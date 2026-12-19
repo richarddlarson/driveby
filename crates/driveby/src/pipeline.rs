@@ -60,6 +60,15 @@ pub struct LastRun {
     pub tampered: Vec<String>,
     /// Other problems.
     pub errors: Vec<String>,
+    /// Every sensor's summaries are complete up to here: the end of the reports' data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<Micros>,
+    /// Reports written (R-016).
+    #[serde(default)]
+    pub reports: u64,
+    /// Run reports deleted as older than `[reports] keep_runs`.
+    #[serde(default)]
+    pub reports_deleted: u64,
 }
 
 /// Where a run works.
@@ -71,6 +80,7 @@ pub struct Context {
     tz_name: String,
     version: String,
     now: Micros,
+    segment: Micros,
     feeds: driveby_config::file::FeedsConfig,
     /// The feeds, loaded when the first summary needs them.
     tables: std::cell::OnceCell<Option<Arc<Tables>>>,
@@ -100,6 +110,7 @@ impl Context {
             tz_name: config.reports.time_zone.clone(),
             version: driveby_config::version_line("driveby"),
             now,
+            segment: config.storage.segment.micros(),
             feeds: config.feeds.clone(),
             tables: std::cell::OnceCell::new(),
             rules: std::cell::OnceCell::new(),
@@ -737,7 +748,7 @@ fn roll_ups(ctx: &Context, sensor: &str, from: Micros, waiting: Option<Micros>, 
 }
 
 /// The oldest hour rollup's start, for rebuilding every day and month.
-fn oldest_hour(data_dir: &Path, sensor: &str) -> Option<Micros> {
+pub(crate) fn oldest_hour(data_dir: &Path, sensor: &str) -> Option<Micros> {
     let mut dir = rollup_dir(data_dir, sensor).join("hour");
     let mut parts = Vec::new();
     for _ in 0..4 {
@@ -820,6 +831,12 @@ pub fn steps(ctx: &Context, seal_only: bool) -> LastRun {
             rollup_from = oldest_hour(&ctx.data_dir, sensor.as_str()).unwrap_or(rollup_from);
         }
         roll_ups(ctx, sensor.as_str(), rollup_from, found.waiting, &mut run);
+        // Complete through the oldest segment still waiting, or else through the last one
+        // whose summary is due: a quiet or stopped sensor doesn't hold reports back.
+        let settled = ctx.now.saturating_sub(ctx.segment + GRACE);
+        let settled = settled - settled % ctx.segment.max(1);
+        let complete = found.waiting.map_or(settled, |w| w.min(settled));
+        run.through = Some(run.through.map_or(complete, |t| t.min(complete)));
         let resume = found
             .waiting
             .or(found.newest_end)
@@ -849,9 +866,12 @@ fn report(what: &str, run: &LastRun) {
     if what == "run" {
         let _ = write!(
             line,
-            "; {} summaries, {} rollups",
-            run.summarized, run.rolled_up
+            "; {} summaries, {} rollups, {} reports",
+            run.summarized, run.rolled_up, run.reports
         );
+        if run.reports_deleted > 0 {
+            let _ = write!(line, " ({} old run reports deleted)", run.reports_deleted);
+        }
     }
     println!("{line}");
     for (file, why) in &s.failures {
@@ -872,7 +892,7 @@ fn report(what: &str, run: &LastRun) {
     }
 }
 
-/// `driveby run` (for now: seal, summarize, roll up) and `driveby seal`.
+/// `driveby run` (seal, summarize, roll up, report) and `driveby seal`.
 pub fn run(config: &Config, seal_only: bool, quiet_if_locked: bool) -> ExitCode {
     let what = if seal_only { "seal" } else { "run" };
     let _lock = match lock(&config.storage.data_dir) {
@@ -894,7 +914,14 @@ pub fn run(config: &Config, seal_only: bool, quiet_if_locked: bool) -> ExitCode 
             return ExitCode::FAILURE;
         }
     };
-    let run = steps(&ctx, seal_only);
+    let mut run = steps(&ctx, seal_only);
+    if !seal_only && let Some(through) = run.through {
+        let reports = crate::report::periodic::update(config, through, ctx.now);
+        run.reports = reports.written;
+        run.reports_deleted = reports.deleted;
+        run.errors.extend(reports.errors);
+        run.finished = now_micros();
+    }
     report(what, &run);
     if !seal_only && let Err(e) = save(&ctx.state("last-run.json"), &run) {
         eprintln!(

@@ -151,6 +151,7 @@ time_zone = "UTC"                    # IANA name, e.g. "America/Chicago" (D-040)
 calendar = ["1h", "day", "week", "month", "year"]
 rolling = ["1h", "24h", "7d", "30d", "all"]
 max_data = "2MB"
+keep_runs = "7d"                     # run reports older than this are deleted (D-074)
 
 [feeds]
 disabled = []                        # feed names from `driveby feeds list`

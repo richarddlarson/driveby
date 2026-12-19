@@ -94,6 +94,17 @@ age, size, entries, license. Both warn about unknown names in `[feeds] disabled`
   many records were `unknown`, the ports with the most, and the 20 most common unknown payloads by
   hash, each with an escaped sample when one was kept.
 
+**As built (R-016, D-074).**
+- **`driveby run`** now writes the reports that are due, the manifest, and the index, and deletes
+  run reports older than `keep_runs`. Its line adds `N reports`, and the old run reports deleted.
+- **`driveby report --period UNIT --at TIME`** writes that calendar period's report where the run
+  would put it. The command adds what it writes in the reports folder to the manifest and the
+  index. It waits up to two minutes for a run that is writing reports; after that it exits 3.
+- **`driveby schedule`** runs `driveby run` 20 seconds after each segment boundary, and the feed
+  update at start and then daily, at a minute fixed by the sensor's id.
+- **Configuration:** `[reports] calendar`, `rolling`, and `keep_runs` are checked when the
+  configuration is read.
+
 **Output.** Everything printed to a terminal passes through one sanitizer that escapes control
 characters, bidirectional overrides, and invalid UTF-8 (D-039). `--json` outputs are JSON with the
 same escaping. Exit codes: 0 success; 1 failure; 2 configuration error; 3 another run holds the lock
@@ -181,6 +192,7 @@ time_zone = "UTC"                    # IANA name, e.g. "America/Chicago" (D-040)
 calendar = ["1h", "day", "week", "month", "year"]
 rolling = ["1h", "24h", "7d", "30d", "all"]
 max_data = "2MB"
+keep_runs = "7d"                     # run reports older than this are deleted (D-074)
 
 [feeds]
 disabled = []                        # feed names from `driveby feeds list`

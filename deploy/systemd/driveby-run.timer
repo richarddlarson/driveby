@@ -1,0 +1,13 @@
+# Starts driveby-run.service 20 seconds after each 5-minute boundary (D-032). Every segment length
+# (1 to 60 minutes) divides an hour into whole 5-minute steps or is shorter than one, so this
+# timer suits them all: a run with nothing closed yet does nothing.
+[Unit]
+Description=DriveBy run, every 5 minutes
+Documentation=https://github.com/richarddlarson/driveby/blob/main/spec/13-cli-and-config.md
+
+[Timer]
+OnCalendar=*:00/5:20
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

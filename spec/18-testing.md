@@ -131,6 +131,16 @@ viewer's headers); the tests are `ui/e2e/report.spec.ts`, and axe-core checks th
 of the six looks. `cargo xtask ui` runs them, so the gate does whenever `ui/` or
 `crates/driveby/src/report/` changes.
 
+R-016 (D-074) added the following:
+- The corpus has a sensor's minutes with a 90-minute outage, and `driveby run` writes the index,
+  hourly and daily reports, and the rolling windows from it.
+- The browser tests open the index from `file://` and over HTTPS. They follow its links to a
+  rolling report and back, to an hour and the hour before it, and to a day from the calendar.
+  Navigation is allowed in these tests, but only to report pages of the same origin.
+- Every link on every page must match the pattern DriveBy writes.
+- A test checks that the outage is shaded and told, and axe-core checks the index in all six
+  looks.
+
 ## 7. Packaging and deployment checks
 - `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
   units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.

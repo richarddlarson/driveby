@@ -1,5 +1,6 @@
 // The report in real browsers (spec 18 §6): every page from the corpus renders, the traffic in it
-// stays text, and nothing runs, loads, navigates, or breaks the Content Security Policy.
+// stays text, and nothing runs, loads, navigates, or breaks the Content Security Policy. The index
+// and the links between reports (R-016) go only to other report pages.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readdirSync } from 'node:fs';
@@ -17,14 +18,30 @@ const PAGES = {
   'standalone, file://': `file://${join(REPORTS, 'standalone.html')}`,
   'cut to budget, file://': `file://${join(REPORTS, 'cut.html')}`,
   'linked, https://': `https://127.0.0.1:${PORT}/custom/${custom}`,
+  'rolling, file://': `file://${join(REPORTS, 'latest', '24h.html')}`,
 };
+const INDEX = {
+  'index, file://': `file://${join(REPORTS, 'index.html')}`,
+  'index, https://': `https://127.0.0.1:${PORT}/index.html`,
+};
+
+/** A link DriveBy writes (ui/src/lib/data.ts safeLink). */
+const SAFE_LINK =
+  /^(?:\.\.\/)*(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.html$/;
 
 interface Watch {
   problems: string[];
 }
 
-/** Opens a report, recording everything the safety test forbids. */
-async function open(page: Page, url: string): Promise<Watch> {
+/**
+ * Opens a report, recording everything the safety test forbids. With `follow`, the test may go to
+ * other report pages of the same origin by their links; anywhere else is still a problem.
+ */
+async function open(
+  page: Page,
+  url: string,
+  { ready = '.tale-headline', follow = false }: { ready?: string; follow?: boolean } = {},
+): Promise<Watch> {
   const watch: Watch = { problems: [] };
   const origin = new URL(url);
   await page.addInitScript(() => {
@@ -68,10 +85,13 @@ async function open(page: Page, url: string): Promise<Watch> {
     u.hash = '';
     const o = new URL(url);
     o.hash = '';
-    if (u.href !== o.href) watch.problems.push(`navigation: ${f.url()}`);
+    if (u.href === o.href) return;
+    const reportPage =
+      u.protocol === o.protocol && u.origin === o.origin && u.pathname.endsWith('.html');
+    if (!follow || !reportPage) watch.problems.push(`navigation: ${f.url()}`);
   });
   await page.goto(url);
-  await expect(page.locator('.tale-headline')).toBeVisible();
+  await expect(page.locator(ready).first()).toBeVisible();
   return watch;
 }
 
@@ -110,12 +130,18 @@ for (const [name, url] of Object.entries(PAGES)) {
         page.locator('#web').getByText('<svg/onload=__drivebyCanary()>').first(),
       ).toBeVisible();
       await expect(page.getByText(/\\x1b\[2J\\x1b\[31mred/).first()).toBeVisible();
-      // …and nothing they hold became an element.
+      // …and nothing they hold became an element. The only links are DriveBy's own, to other
+      // reports, in the header.
       const injected = await page.evaluate(
-        () =>
+        (pattern) =>
           document.querySelectorAll(
-            'img, iframe, svg, object, embed, meta[http-equiv="refresh"], body style, body link, a[href]',
+            'img, iframe, svg, object, embed, meta[http-equiv="refresh"], body style, body link',
+          ).length +
+          [...document.querySelectorAll('a[href]')].filter(
+            (a) =>
+              !a.closest('.reports-nav') || !new RegExp(pattern).test(a.getAttribute('href') ?? ''),
           ).length,
+        SAFE_LINK.source,
       );
       expect(injected).toBe(0);
       await verdict(page, watch);
@@ -162,6 +188,47 @@ for (const [name, url] of Object.entries(PAGES)) {
   });
 }
 
+for (const [name, url] of Object.entries(INDEX)) {
+  test(`${name}: lists the reports and links them`, async ({ page }) => {
+    const watch = await open(page, url, { ready: 'main.index', follow: true });
+    for (const heading of ['Latest', 'Days', 'Hours', 'Made on request']) {
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    }
+    // Every link goes to a report page DriveBy wrote.
+    const hrefs = await page
+      .locator('a[href]')
+      .evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+    expect(hrefs.length).toBeGreaterThan(10);
+    for (const href of hrefs) expect(href).toMatch(SAFE_LINK);
+    // The rolling report, and back.
+    await page.getByRole('link', { name: /Last 24 hours/ }).click();
+    await expect(page).toHaveURL(/latest\/24h\.html$/);
+    await expect(page.locator('.tale-headline')).toBeVisible();
+    await page.getByRole('link', { name: 'All reports' }).click();
+    await expect(page).toHaveURL(/index\.html$/);
+    // The newest hour, and the one before it.
+    await page.locator('section[aria-labelledby="unit-1h-title"] tbody a').first().click();
+    await expect(page).toHaveURL(/periods\/1h\//);
+    const first = page.url();
+    await page.getByRole('link', { name: 'Previous' }).click();
+    await expect(page).not.toHaveURL(first);
+    await expect(page.locator('.tale-headline')).toBeVisible();
+    // A day, from the calendar.
+    await page.getByRole('link', { name: 'All reports' }).click();
+    await page.locator('a.day').first().click();
+    await expect(page).toHaveURL(/periods\/day\//);
+    await expect(page.locator('.tale-headline')).toBeVisible();
+    await verdict(page, watch);
+  });
+}
+
+test('an outage is shaded and told', async ({ page }) => {
+  const watch = await open(page, PAGES['rolling, file://']);
+  await expect(page.locator('.tale')).toContainText('was not recording for');
+  await expect(page.locator('#timeline')).toContainText('Shaded: no sensor recording');
+  await verdict(page, watch);
+});
+
 test('a filter in the link opens filtered', async ({ page }) => {
   const watch = await open(page, `${PAGES['linked, file://']}#category=recon&q=env`);
   await expect(page.locator('.filter-chip')).toHaveCount(1);
@@ -185,28 +252,33 @@ test('keyboard users reach the sections', async ({ page }) => {
   await verdict(page, watch);
 });
 
-for (const [mode, style] of [
-  ['dark', 'dashboard'],
-  ['light', 'dashboard'],
-  ['dark', 'console'],
-  ['light', 'console'],
-  ['dark', 'editorial'],
-  ['light', 'editorial'],
-]) {
-  test(`accessibility: ${style}, ${mode}`, async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'axe runs once, in Chromium');
-    await page.addInitScript(
-      ([m, s]) =>
-        localStorage.setItem('driveby-report-look', JSON.stringify({ mode: m, style: s })),
-      [mode, style],
-    );
-    await open(page, PAGES['linked, https://']);
-    const results = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
-      .analyze();
-    const found = results.violations.map(
-      (v) => `${v.id}: ${v.nodes.length} (${v.nodes[0]?.target.join(' ')})`,
-    );
-    expect(found).toEqual([]);
-  });
+for (const [what, url, ready] of [
+  ['report', PAGES['linked, https://'], '.tale-headline'],
+  ['index', INDEX['index, https://'], 'main.index'],
+] as const) {
+  for (const [mode, style] of [
+    ['dark', 'dashboard'],
+    ['light', 'dashboard'],
+    ['dark', 'console'],
+    ['light', 'console'],
+    ['dark', 'editorial'],
+    ['light', 'editorial'],
+  ]) {
+    test(`accessibility: ${what}, ${style}, ${mode}`, async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'axe runs once, in Chromium');
+      await page.addInitScript(
+        ([m, s]) =>
+          localStorage.setItem('driveby-report-look', JSON.stringify({ mode: m, style: s })),
+        [mode, style],
+      );
+      await open(page, url, { ready });
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      const found = results.violations.map(
+        (v) => `${v.id}: ${v.nodes.length} (${v.nodes[0]?.target.join(' ')})`,
+      );
+      expect(found).toEqual([]);
+    });
+  }
 }

@@ -215,6 +215,94 @@ pub fn show_period(period: Period, tz: &TimeZone) -> String {
     format!("{} to {}", show(period.start, tz), show(period.end, tz))
 }
 
+/// Whether `unit` is shorter than a day.
+pub fn sub_day(unit: &str) -> bool {
+    unit.ends_with('m') || unit.ends_with('h')
+}
+
+/// Where a calendar report goes, below the reports folder (spec 12 §4, D-074):
+/// `periods/day/2026/12/18.html`, `periods/week/2026-W51.html`, `periods/1h/2026/12/18/1400.html`.
+/// Shorter-than-a-day periods are named by their local start; in the hour a clock is turned back
+/// the name also carries the offset (`0100-0500`), so the two hours don't share a file.
+pub fn calendar_path(unit: &str, start: Timestamp, tz: &TimeZone) -> String {
+    let z = start.to_zoned_datetime(tz.clone());
+    match unit {
+        "day" => format!("periods/day/{}.html", z.strftime("%Y/%m/%d")),
+        "week" => {
+            let week = z.date().iso_week_date();
+            format!("periods/week/{:04}-W{:02}.html", week.year(), week.week())
+        }
+        "month" => format!("periods/month/{}.html", z.strftime("%Y-%m")),
+        "quarter" => format!(
+            "periods/quarter/{:04}-Q{}.html",
+            z.year(),
+            (z.month() - 1) / 3 + 1
+        ),
+        "year" => format!("periods/year/{:04}.html", z.year()),
+        _ => {
+            let ambiguous = tz.to_ambiguous_timestamp(z.datetime()).is_ambiguous();
+            let time = if ambiguous {
+                // `-0500` from `-05:00`: the name keeps to letters, digits, and `-`.
+                z.strftime("%H%M%z").to_string()
+            } else {
+                z.strftime("%H%M").to_string()
+            };
+            format!("periods/{unit}/{}/{time}.html", z.strftime("%Y/%m/%d"))
+        }
+    }
+}
+
+/// A calendar period for people: `Friday 18 December 2026`, `Week 51 of 2026`, `December 2026`,
+/// `Q4 2026`, `2026`, or for shorter periods `2026-12-18 14:00 to 15:00 CST`.
+pub fn calendar_label(unit: &str, period: Period, tz: &TimeZone) -> String {
+    let z = period.start.to_zoned_datetime(tz.clone());
+    match unit {
+        "day" => z.strftime("%A %-d %B %Y").to_string(),
+        "week" => {
+            let week = z.date().iso_week_date();
+            format!("Week {} of {}", week.week(), week.year())
+        }
+        "month" => z.strftime("%B %Y").to_string(),
+        "quarter" => format!("Q{} {}", (z.month() - 1) / 3 + 1, z.year()),
+        "year" => z.year().to_string(),
+        _ => {
+            let end = period.end.to_zoned_datetime(tz.clone());
+            format!(
+                "{} to {}",
+                z.strftime("%Y-%m-%d %H:%M"),
+                end.strftime("%H:%M %Z")
+            )
+        }
+    }
+}
+
+/// A rolling window for people: `Last 24 hours`, `Last 7 days`, `All time`.
+pub fn rolling_label(window: &str) -> String {
+    if window == "all" {
+        return "All time".to_owned();
+    }
+    let digits = window.bytes().take_while(u8::is_ascii_digit).count();
+    let (n, unit) = window.split_at(digits);
+    let word = match unit {
+        "m" => "minute",
+        "h" => "hour",
+        "d" => "day",
+        "w" => "week",
+        "mo" => "month",
+        _ => "year",
+    };
+    if n == "1" {
+        format!("Last {word}")
+    } else {
+        format!("Last {n} {word}s")
+    }
+}
+
+/// The period `duration` long that ends at `end`, in `tz`.
+pub fn ending(duration: &str, end: Timestamp, tz: &TimeZone) -> Result<Period, String> {
+    last_of(duration, tz, end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +363,47 @@ mod tests {
         let short = calendar("day", ts("2026-03-08T12:00:00Z"), &chicago).unwrap();
         assert_eq!(short.end.duration_since(short.start).as_hours(), 23);
         assert!(calendar("fortnight", at, &chicago).is_err());
+    }
+
+    #[test]
+    fn calendar_reports_have_names_and_labels() {
+        let chicago = TimeZone::get("America/Chicago").unwrap();
+        let at = ts("2026-12-18T20:20:00Z"); // 14:20 on Friday the 18th in Chicago
+        let p = |unit| calendar(unit, at, &chicago).unwrap();
+        let path = |unit| calendar_path(unit, p(unit).start, &chicago);
+        let label = |unit| calendar_label(unit, p(unit), &chicago);
+        assert_eq!(path("day"), "periods/day/2026/12/18.html");
+        assert_eq!(path("week"), "periods/week/2026-W51.html");
+        assert_eq!(path("month"), "periods/month/2026-12.html");
+        assert_eq!(path("quarter"), "periods/quarter/2026-Q4.html");
+        assert_eq!(path("year"), "periods/year/2026.html");
+        assert_eq!(path("1h"), "periods/1h/2026/12/18/1400.html");
+        assert_eq!(path("15m"), "periods/15m/2026/12/18/1415.html");
+        assert_eq!(label("day"), "Friday 18 December 2026");
+        assert_eq!(label("week"), "Week 51 of 2026");
+        assert_eq!(label("month"), "December 2026");
+        assert_eq!(label("quarter"), "Q4 2026");
+        assert_eq!(label("1h"), "2026-12-18 14:00 to 15:00 CST");
+        // The first week of 2027 by ISO's count starts in 2026's last days.
+        let new_year = calendar("week", ts("2027-01-01T12:00:00Z"), &chicago).unwrap();
+        assert_eq!(
+            calendar_path("week", new_year.start, &chicago),
+            "periods/week/2026-W53.html"
+        );
+        // The clocks go back at 02:00 on 1 November 2026: 01:00 happens twice.
+        let first = calendar("1h", ts("2026-11-01T06:30:00Z"), &chicago).unwrap();
+        let second = calendar("1h", ts("2026-11-01T07:30:00Z"), &chicago).unwrap();
+        assert_eq!(
+            calendar_path("1h", first.start, &chicago),
+            "periods/1h/2026/11/01/0100-0500.html"
+        );
+        assert_eq!(
+            calendar_path("1h", second.start, &chicago),
+            "periods/1h/2026/11/01/0100-0600.html"
+        );
+        assert_eq!(rolling_label("24h"), "Last 24 hours");
+        assert_eq!(rolling_label("1mo"), "Last month");
+        assert_eq!(rolling_label("all"), "All time");
     }
 
     #[test]
