@@ -23,6 +23,7 @@ spec 09 §1 with their owners and modes, and these units:
 |------|---------|--------------|
 | `driveby-listen.service` | `driveby-sensor` | `AmbientCapabilities=CAP_NET_BIND_SERVICE` (dropped by the program after binding), `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` |
 | `driveby-capture.service` | `driveby-sensor` | `AmbientCapabilities=CAP_NET_RAW` (dropped after the socket opens), `RestrictAddressFamilies=AF_PACKET AF_UNIX` |
+| `driveby-firewall.service` | `driveby` | Only with `all-ports-and-capture`: `Type=oneshot`, `AmbientCapabilities=CAP_NET_ADMIN` (for `nft`), `RestrictAddressFamilies=AF_NETLINK AF_UNIX`, `IPAddressDeny=any`; after `nftables.service` and `PartOf=` it (spec 07 §3) |
 | `driveby-run.service` + `.timer` | `driveby` | `Type=oneshot`; `IPAddressDeny=any` unless lookups or network publishing are configured (spec 10 §5) |
 | `driveby-feeds.service` + `.timer` | `driveby` | network allowed; daily |
 
@@ -41,7 +42,8 @@ security` must rate every sensor unit "OK" or better (exposure ≤ 2.0), checked
 in the gate and CI (spec 18 §7). The units live in `deploy/systemd/`: `driveby-listen.service`
 (R-007, exposure 1.5) and `driveby-capture.service` (R-008, exposure 1.4; `RestrictAddressFamilies=
 AF_PACKET` only, and no `ProcSubset=pid`, because the capture reads `ip_local_port_range` from
-`/proc/sys` at start); the reporter's come with its commands.
+`/proc/sys` at start); `driveby-firewall.service` (R-009, exposure 1.1; spec 07 §3), for
+all-ports mode only; the reporter's come with its commands.
 
 Raspberry Pi: the same `.deb` (arm64) on 64-bit Raspberry Pi OS. `driveby init` lowers the default
 limits on machines with less than 2 GiB of memory (spec 19 §2).

@@ -116,7 +116,10 @@ moves there (newest first) and is replaced by the new one.
   `deploy/systemd/driveby-capture.service` (exposure 1.4).
 
 ### R-009 — All-ports mode and `driveby firewall`
-- **Status:** Planned. Spec 07 §3. The nftables table, `SO_ORIGINAL_DST`, the lock-out guard.
+- **Status:** Done (2026-12-18; D-060). Spec 07 §3. The nftables table (`driveby firewall
+  apply|remove|show`), the catch-all port with `SO_ORIGINAL_DST` and presets by original port, the
+  lock-out guards (the SSH session's port, and services the redirect would take over), and
+  `deploy/systemd/driveby-firewall.service` (exposure 1.1).
 
 ## Phase 2: The reporter
 

@@ -87,8 +87,9 @@ later, never threads that already exist. As built (D-058):
    (its kernel counters), and `rt_sigtimedwait` (D-059). **Not** allowed, among everything else: `execve`, `execveat`,
    `fork`/`vfork`/process `clone`, `socket`, `connect`, `bind`, `listen`, `sendmsg`,
    `setsockopt`, `ioctl`, `kill`, `ptrace`, `mount`, `bpf`, `io_uring_*`, `keyctl`,
-   `memfd_create`, `userfaultfd`, `kexec_*`, `seccomp`, `unlink*`, `getdents64`. (R-009 adds
-   `getsockopt` for `SO_ORIGINAL_DST`.)
+   `memfd_create`, `userfaultfd`, `kexec_*`, `seccomp`, `unlink*`, `getdents64`. The listener's
+   list also has `getsockopt`, only at `SOL_IP` or `SOL_IPV6` with option 80 (`SO_ORIGINAL_DST`,
+   `IP6T_SO_ORIGINAL_DST`), for all-ports mode (R-009, D-060).
 7. Start reading the network. A failure in steps 3–6 exits with code 4.
 
 **`unsafe` code** is denied in every crate (`unsafe_code = "deny"`), with exactly two exceptions,
@@ -98,7 +99,8 @@ each a module named `sys.rs` whose every `unsafe` block has a `// SAFETY:` comme
 
 **The reporter** runs under the systemd sandbox of spec 16 §2 (no capabilities, no listening sockets,
 network only as configured) and `no_new_privs`. It starts external programs in exactly four places,
-always without a shell and with fixed arguments: `nft` (firewall, run by root via `driveby firewall`),
+always without a shell and with fixed arguments: `nft` (firewall, via `driveby firewall`, from a
+fixed path with an empty environment, D-060),
 `rsync`/`ssh` and `git` (publish), and `suricata` (optional). No traffic data is ever an argument.
 
 ## 4. Handling traffic data (D-039)

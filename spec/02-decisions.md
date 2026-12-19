@@ -81,6 +81,7 @@ Template:
 - [D-057](#d-057--banner-mode-and-tls-termination-as-built) Banner mode and TLS termination as built
 - [D-058](#d-058--sensor-hardening-and-the-listener-unit-as-built) Sensor hardening and the listener unit as built
 - [D-059](#d-059--packet-capture-as-built) Packet capture as built
+- [D-060](#d-060--all-ports-mode-as-built-the-table-its-guards-and-its-unit) All-ports mode as built: the table, its guards, and its unit
 <!-- index:end -->
 
 ---
@@ -868,3 +869,31 @@ Template:
   owner's administration traffic never recorded, nothing unfiltered ever queued) and can be
   proved: the filter is tested against a reference statement of the rules on random packets and
   against the kernel in a namespace.
+
+## D-060 — All-ports mode as built: the table, its guards, and its unit
+- Date: 2026-12-18
+- Status: Proposed, except the boot unit and the refusal of hidden services, which the owner chose
+  (2026-12-18)
+- Decision: R-009 builds spec 07 §3 with these choices. The table's rule adds `fib daddr type
+  local` (only connections to this host) and runs at `priority dstnat + 10` (after other NAT, so
+  Docker's published ports keep working); the script comes from `driveby_config::firewall`, so the
+  tests apply exactly what the command applies. `apply` replaces the table in one transaction;
+  `remove` is idempotent. `apply` refuses (exit 2) outside `all-ports-and-capture`; when the SSH
+  session it runs in (its own `SSH_CONNECTION`, or the nearest parent's, since `sudo` clears it)
+  arrived on a port that isn't kept; and, as the owner chose, when any service listens on a
+  non-loopback address on a port the redirect would take over. `nft` is run from `/usr/sbin` or
+  `/sbin` only, with an empty environment and fixed arguments. At boot, as the owner chose, a
+  separate oneshot `driveby-firewall.service` applies the table: it runs as `driveby` with only
+  `CAP_NET_ADMIN`, after and `PartOf=nftables.service`, before the listener, and removes the table
+  when stopped (exposure 1.1). The listener binds the catch-all port only at this level, reads the
+  original destination through `harden::sys`, records a different port as `orig_dport`, and picks
+  the banner preset by it; its seccomp list gains `getsockopt` only at `SOL_IP`/`SOL_IPV6` with
+  option 80. CI installs `nftables` and lifts Ubuntu's AppArmor restriction on unprivileged user
+  namespaces, so the namespace tests (capture, all-ports, firewall) run instead of skipping.
+- Why: Without `fib daddr type local`, a host that forwards traffic (a Docker host, a router)
+  would have its forwarded connections taken over; at plain `dstnat` priority the order against
+  Docker's own chain would be undefined. The SSH check alone misses sessions behind `sudo` and
+  boot-time runs; the listening-service check also covers a socket-activated SSH on another port,
+  VPNs, and control panels, which the redirect would otherwise make unreachable. nftables rules
+  don't survive a reboot, and a separate unit keeps the listener's unit unprivileged. Running `nft`
+  as `driveby` with one capability, instead of root, is enough (proved in a user namespace).

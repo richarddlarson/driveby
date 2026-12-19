@@ -64,14 +64,20 @@ jobs:
         run: bash .github/scripts/install-rustup.sh
       - name: Install the pinned toolchain
         run: rustup toolchain install && rustc --version --verbose
+      - name: Install the musl C compiler (for ring's C and assembly) and nft (for the firewall tests)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools nftables
+      - name: Allow unprivileged user namespaces (the capture, all-ports, and firewall tests need them)
+        # Ubuntu's AppArmor restricts them by default; this runner is discarded after the job.
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked
       - name: Release build
         run: cargo build --release --locked
-      - name: Install the musl C compiler (for ring's C and assembly)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - name: Static release build (${{ matrix.target }})
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
@@ -80,7 +86,7 @@ jobs:
       - name: Listener tests against the static build (its seccomp allowlist, with musl)
         env:
           DRIVEBY_LISTEN_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/driveby-listen
-        run: cargo test --locked -p driveby-listen --test listen --test banner
+        run: cargo test --locked -p driveby-listen --test listen --test banner --test all_ports -- --nocapture
       - name: Capture test against the static build (skipped without user namespaces)
         env:
           DRIVEBY_CAPTURE_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/driveby-capture

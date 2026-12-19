@@ -3,6 +3,7 @@
 //! command-line options (spec 13 §1).
 
 pub mod file;
+pub mod firewall;
 pub mod presets;
 pub mod sensor_args;
 pub mod units;

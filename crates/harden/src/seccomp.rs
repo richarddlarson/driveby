@@ -36,6 +36,8 @@ enum Rule {
     With(u8, u64),
     /// When argument 0 is this process's id (filled in when the filter is built).
     OwnProcess,
+    /// When argument `.0` equals one of `.1` and argument `.2` equals `.3`.
+    OneOfAnd(u8, &'static [u64], u8, u64),
 }
 
 const NO_EXEC: Rule = Rule::Without(2, libc::PROT_EXEC as u64);
@@ -341,9 +343,17 @@ const COMMON_ARCH: &[Allowed] = allow![open, fstat, stat, lstat, epoll_wait, ren
 #[cfg(target_arch = "aarch64")]
 const COMMON_ARCH: &[Allowed] = allow![fstat];
 
-/// `driveby-listen`: accepted TCP connections, UDP reads, and the `tokio` runtime.
+/// `driveby-listen`: accepted TCP connections, UDP reads, and the `tokio` runtime; `getsockopt`
+/// only for a redirected connection's original destination (`SO_ORIGINAL_DST` and
+/// `IP6T_SO_ORIGINAL_DST`, both 80, at `SOL_IP` or `SOL_IPV6`; spec 07 §3).
 const LISTEN: &[Allowed] = allow![
     accept4,
+    getsockopt = Rule::OneOfAnd(
+        1,
+        &[libc::SOL_IP as u64, libc::SOL_IPV6 as u64],
+        2,
+        libc::SO_ORIGINAL_DST as u64
+    ),
     recvfrom,
     recvmsg,
     sendto = Rule::OneOf(4, &[0]),
@@ -404,6 +414,16 @@ fn rules(rule: Rule, pid: u64) -> Result<Vec<SeccompRule>, Error> {
         Rule::Without(arg, bits) => vec![one(condition(arg, SeccompCmpOp::MaskedEq(bits), 0)?)?],
         Rule::With(arg, bits) => vec![one(condition(arg, SeccompCmpOp::MaskedEq(bits), bits)?)?],
         Rule::OwnProcess => vec![one(condition(0, SeccompCmpOp::Eq, pid)?)?],
+        Rule::OneOfAnd(arg, values, other, value) => values
+            .iter()
+            .map(|v| {
+                SeccompRule::new(vec![
+                    condition(arg, SeccompCmpOp::Eq, *v)?,
+                    condition(other, SeccompCmpOp::Eq, value)?,
+                ])
+                .map_err(|e| Error::Seccomp(e.to_string()))
+            })
+            .collect::<Result<_, _>>()?,
     })
 }
 
@@ -642,6 +662,46 @@ mod tests {
             listen(
                 libc::SYS_prctl,
                 [libc::PR_SET_DUMPABLE as u64, 1, 0, 0, 0, 0]
+            ),
+            KILL
+        );
+    }
+
+    #[test]
+    fn getsockopt_is_only_for_the_original_destination() {
+        let original = libc::SO_ORIGINAL_DST as u64;
+        for level in [libc::SOL_IP, libc::SOL_IPV6] {
+            let level = u64::from(level.cast_unsigned());
+            assert_eq!(
+                listen(libc::SYS_getsockopt, [5, level, original, 0, 0, 0]),
+                ALLOW
+            );
+        }
+        assert_eq!(
+            listen(
+                libc::SYS_getsockopt,
+                [
+                    5,
+                    libc::SOL_SOCKET as u64,
+                    libc::SO_PEERCRED as u64,
+                    0,
+                    0,
+                    0
+                ]
+            ),
+            KILL
+        );
+        assert_eq!(
+            listen(
+                libc::SYS_getsockopt,
+                [5, libc::SOL_IP as u64, libc::IP_OPTIONS as u64, 0, 0, 0]
+            ),
+            KILL
+        );
+        assert_eq!(
+            listen(
+                libc::SYS_getsockopt,
+                [5, libc::SOL_PACKET as u64, original, 0, 0, 0]
             ),
             KILL
         );

@@ -300,6 +300,7 @@ impl<'a> Session<'a> {
         peer: SocketAddr,
         local: Option<SocketAddr>,
         port: &PortSettings,
+        orig_dport: Option<u16>,
     ) {
         let shared = self.shared;
         let mut rx_omitted = None;
@@ -326,7 +327,7 @@ impl<'a> Session<'a> {
             sport: peer.port(),
             dst: canonical_ip(dst),
             dport: local.map_or(port.port, |l| l.port()),
-            orig_dport: None,
+            orig_dport,
             mode: port.mode,
             preset: port.preset.as_ref().map(|p| p.name.clone()),
             tls: self.tls,
@@ -355,13 +356,35 @@ pub(crate) fn error_close(e: &io::Error) -> Close {
 /// One connection, from accept to its record.
 async fn connection(stream: TcpStream, peer: SocketAddr, port: &PortSettings, shared: &Shared) {
     let local = stream.local_addr().ok();
+    let redirected;
+    let (port, orig_dport) = if port.catch_all {
+        let orig_dport = original_port(&stream, local);
+        let mut chosen = port.clone();
+        if chosen.mode == Mode::Banner {
+            chosen.preset = shared.settings.preset_for(orig_dport.unwrap_or(port.port));
+        }
+        redirected = chosen;
+        (&redirected, orig_dport)
+    } else {
+        (port, None)
+    };
     let mut session = Session::new(shared);
     let close = match port.mode {
         Mode::Silent | Mode::Emulate => silent(&stream, &mut session).await,
         Mode::Banner => crate::banner::serve(&stream, &mut session, port).await,
     };
     drop(stream);
-    session.finish(close, peer, local, port);
+    session.finish(close, peer, local, port, orig_dport);
+}
+
+/// The port a catch-all connection was sent to before the redirect (spec 07 §3): `None` for a
+/// connection made straight to the catch-all port, or when the kernel has no record of it.
+fn original_port(stream: &TcpStream, local: Option<SocketAddr>) -> Option<u16> {
+    use std::os::fd::AsFd;
+    let local = local?;
+    let original =
+        driveby_harden::sys::original_destination(stream.as_fd(), local.is_ipv6()).ok()?;
+    (original.port() != local.port()).then_some(original.port())
 }
 
 /// Silent mode: read and record until the end; never write a byte.

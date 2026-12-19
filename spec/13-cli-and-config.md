@@ -34,7 +34,9 @@ driveby reprocess --from --to     Rebuild summaries and reports for a period wit
 driveby feeds update [NAME…]      Download feeds (the daily timer runs this).
 driveby feeds list                Each feed: enabled, version, age, license, size.
 
-driveby firewall apply|remove|show    Manage the all-ports redirect table (spec 07 §3). Needs root.
+driveby firewall apply|remove|show    Manage the all-ports redirect table (spec 07 §3). Needs root
+                                      or CAP_NET_ADMIN; apply refuses (exit 2) what would lock
+                                      the owner out.
 
 driveby status                    Sensors running?, last segment per source, last run, drops, disk use,
                                   feed ages, warnings. --json for monitoring.

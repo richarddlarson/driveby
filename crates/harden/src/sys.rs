@@ -128,6 +128,40 @@ pub fn recv_datagram(fd: BorrowedFd<'_>, buffer: &mut [u8]) -> io::Result<Datagr
     })
 }
 
+/// The address a connection was sent to before an nftables `redirect` changed it
+/// (`SO_ORIGINAL_DST`, or `IP6T_SO_ORIGINAL_DST` for IPv6; spec 07 §3). A connection that wasn't
+/// redirected returns its own local address, or an error when connection tracking has no entry.
+pub fn original_destination(fd: BorrowedFd<'_>, ipv6: bool) -> io::Result<SocketAddr> {
+    // SAFETY: an all-zero `sockaddr_storage` is a valid value (an unspecified address family).
+    let mut storage: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let (level, name, size) = if ipv6 {
+        (
+            libc::SOL_IPV6,
+            libc::IP6T_SO_ORIGINAL_DST,
+            size_of::<libc::sockaddr_in6>(),
+        )
+    } else {
+        (
+            libc::SOL_IP,
+            libc::SO_ORIGINAL_DST,
+            size_of::<libc::sockaddr_in>(),
+        )
+    };
+    let mut len = libc::socklen_t::try_from(size).unwrap_or(0);
+    // SAFETY: `fd` is open for the call (borrowed); the kernel writes at most `len` bytes, which
+    // is no more than the size of `storage`, and stores the written length in `len`.
+    check(unsafe {
+        libc::getsockopt(
+            fd.as_raw_fd(),
+            level,
+            name,
+            (&raw mut storage).cast(),
+            &raw mut len,
+        )
+    })?;
+    socket_address(&storage).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
+}
+
 fn socket_address(storage: &libc::sockaddr_storage) -> Option<SocketAddr> {
     match libc::c_int::from(storage.ss_family) {
         libc::AF_INET => {
