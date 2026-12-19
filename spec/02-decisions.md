@@ -1480,7 +1480,7 @@ Template:
 
 ## D-073 — The report UI and `driveby report` as built (R-015)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **The owner's answers (2026-12-19).**
      - The browser tests run in Chromium, Firefox, and WebKit. Playwright downloaded the three
@@ -1655,3 +1655,4 @@ Template:
   filters most readers want exact, and each table says when a filter doesn't apply. The policy is
   the strictest that works from `file://` and over HTTPS, and the browser tests prove it on every
   change to the UI or to report generation.
+- The owner accepted it as written (2026-12-19).

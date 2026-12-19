@@ -118,7 +118,7 @@ Then the owner started R-015. They chose:
 - several styles with dark and light selectors in the report, dark the default;
 - sections without data hidden.
 
-**R-015 is done** (D-073, Proposed):
+**R-015 is done** (D-073, accepted by the owner the same day):
 - `driveby report [PERIOD] [--standalone] [--out]`: it reads rollups where whole and segment
   summaries for the rest, compares with the previous period, and keeps the data under its budget;
 - a summary `cube`, so the category, place, port, protocol, and source-type filters are exact;
@@ -142,7 +142,6 @@ Found while building it:
 **Next:** R-016 (report periods, the index, and scheduling).
 
 Waiting on the owner:
-- D-073;
 - WebKit's browser tests need one system library on the development machine:
   `sudo apt-get install libavif16`. Until then the local gate runs Chromium and Firefox
   (`DRIVEBY_E2E_BROWSERS="chromium firefox"`), and CI runs all three.
@@ -273,7 +272,7 @@ moves there (newest first) and is replaced by the new one.
   (`rules/scanners.yaml`), Nuclei templates, `uap-core`, `crawler-user-agents`, `ai.robots.txt`.
 
 ### R-015 — The report UI
-- **Status:** Done (2026-12-19, D-073, Proposed); with a basic `driveby report`. Spec 12 §3, §5–6. Every section, the request viewer, filters, the CSP settled
+- **Status:** Done (2026-12-19, D-073, accepted); with a basic `driveby report`. Spec 12 §3, §5–6. Every section, the request viewer, filters, the CSP settled
   with the browser tests, the safety test.
 
 ### R-016 — Report periods, the index, and scheduling
