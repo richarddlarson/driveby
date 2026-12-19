@@ -57,7 +57,8 @@ A `conn` event (one per TCP connection, written when it ends) adds:
   32 lowercase hex digits. `replies` counts the preset's replies sent and `greeted` whether its
   greeting was. `close` is one of `peer_closed`, `peer_reset`, `idle`, `total`, `rx_cap`, `memory`,
   `tls` (the handshake failed; `tls.error` says why: `hello_too_large`, `bad_hello`,
-  `no_shared_cipher`, `peer_closed`, `timeout`, `alert`, `other`), `shutdown`, `error`.
+  `no_shared_cipher`, `peer_closed`, `timeout`, `alert`, `other`), `replied` (the preset closes after
+  its reply, `close_after_reply`), `shutdown`, `error`.
   `rx_omitted` is `"disk"` when payload bytes were left out under `min_free_disk`.
 - A `dgram` event: `src`, `sport`, `dst`, `dport`, `data` (base64, up to `udp_keep`), `len` (true
   length), `truncated`, and `omitted` (`"disk"`) when the bytes were left out.

@@ -97,9 +97,12 @@ moves there (newest first) and is replaced by the new one.
   template, and fuzz targets for the reader, the configuration, and segment names.
 
 ### R-005 — `driveby-listen`, silent mode
-- **Status:** Planned. Spec 06 §1–2, §5–7. TCP and UDP ports, every limit, `conn`/`dgram`/`stats`/
-  `limits` events, shutdown. Integration tests with the hostile-traffic corpus and the flood tests
-  (spec 18 §4–5).
+- **Status:** Done (2026-12-18; D-056). Spec 06 §1–2, §5–7. TCP and UDP ports, every limit,
+  `conn`/`dgram`/`stats`/`limits`/`sensor` events, shutdown. Integration tests run the program on
+  local ports with synthetic hostile traffic: exact bytes for every payload, close reasons, byte
+  and time limits, per-source and rate limits, UDP never answered (including amplification probes),
+  shutdown, exit codes, and a flood within memory (spec 19 §4). Banner ports behave as silent until
+  R-006.
 
 ### R-006 — Banner mode and TLS termination
 - **Status:** Planned. Spec 06 §3–4. Presets, framing-driven replies, TLS auto-detection with raw

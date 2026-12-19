@@ -181,6 +181,8 @@ pub enum Close {
     Memory,
     /// The TLS handshake failed (the reason is in `tls.error`).
     Tls,
+    /// The preset closes after its reply (`close_after_reply`).
+    Replied,
     /// The listener was stopping.
     Shutdown,
     /// Any other error on the socket.
@@ -189,7 +191,7 @@ pub enum Close {
 
 impl Close {
     /// Every reason, in the order of the `closed` counters.
-    pub const ALL: [Close; 9] = [
+    pub const ALL: [Close; 10] = [
         Close::PeerClosed,
         Close::PeerReset,
         Close::Idle,
@@ -197,6 +199,7 @@ impl Close {
         Close::RxCap,
         Close::Memory,
         Close::Tls,
+        Close::Replied,
         Close::Shutdown,
         Close::Error,
     ];
@@ -414,6 +417,8 @@ pub struct CloseCounts {
     pub memory: u64,
     /// `tls`.
     pub tls: u64,
+    /// `replied`.
+    pub replied: u64,
     /// `shutdown`.
     pub shutdown: u64,
     /// `error`.
@@ -421,8 +426,8 @@ pub struct CloseCounts {
 }
 
 impl CloseCounts {
-    /// Counts one more connection that ended for `reason`.
-    pub fn add(&mut self, reason: Close) {
+    /// Counts `n` more connections that ended for `reason`.
+    pub fn add(&mut self, reason: Close, n: u64) {
         let slot = match reason {
             Close::PeerClosed => &mut self.peer_closed,
             Close::PeerReset => &mut self.peer_reset,
@@ -431,10 +436,11 @@ impl CloseCounts {
             Close::RxCap => &mut self.rx_cap,
             Close::Memory => &mut self.memory,
             Close::Tls => &mut self.tls,
+            Close::Replied => &mut self.replied,
             Close::Shutdown => &mut self.shutdown,
             Close::Error => &mut self.error,
         };
-        *slot = slot.saturating_add(1);
+        *slot = slot.saturating_add(n);
     }
 }
 

@@ -59,7 +59,7 @@ fn counters(names: &[&str]) -> Value {
     object(&fields, names)
 }
 
-const CLOSE: [&str; 9] = [
+const CLOSE: [&str; 10] = [
     "peer_closed",
     "peer_reset",
     "idle",
@@ -67,6 +67,7 @@ const CLOSE: [&str; 9] = [
     "rx_cap",
     "memory",
     "tls",
+    "replied",
     "shutdown",
     "error",
 ];
@@ -353,7 +354,7 @@ mod tests {
         };
         let mut closed = CloseCounts::default();
         for reason in Close::ALL {
-            closed.add(reason);
+            closed.add(reason, 1);
         }
         vec![
             Event::Conn(conn),

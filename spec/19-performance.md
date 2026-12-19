@@ -35,4 +35,8 @@ On machines with less than 2 GiB of memory, `driveby init` writes smaller defaul
 - Results go in §4 with the date, commit, machine, and command.
 
 ## 4. Measurements
-None yet (R-024).
+Full measurements on the reference machines come with R-024. Until then:
+
+| Date | Commit | Machine | What | Result |
+|------|--------|---------|------|--------|
+| 2026-12-18 | R-005 | development machine (x86_64, 8 CPUs), debug build | `a_flood_stays_within_memory…` (`crates/listen/tests/listen.rs`): 800 connections from 8 threads, each sending 70 KiB and hanging, against `max_connections = 512` and `buffered_bytes_total = "8MiB"` | peak resident memory 36–38 MiB (three runs); 513 recorded, 288 refused and counted, none dropped |

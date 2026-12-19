@@ -27,6 +27,7 @@
             "rx_cap",
             "memory",
             "tls",
+            "replied",
             "shutdown",
             "error"
           ],
@@ -513,6 +514,10 @@
                   "type": "integer"
                 },
                 "peer_reset": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replied": {
                   "minimum": 0,
                   "type": "integer"
                 },

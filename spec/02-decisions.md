@@ -77,6 +77,7 @@ Template:
 - [D-053](#d-053--the-record-format-as-built-events-names-and-the-writer) The record format as built: events, names, and the writer
 - [D-054](#d-054--the-configuration-file-as-built) The configuration file as built
 - [D-055](#d-055--fuzzing-with-cargo-fuzz-in-a-standalone-crate) Fuzzing with cargo-fuzz in a standalone crate
+- [D-056](#d-056--the-listener-as-built-sockets-tasks-the-writer-thread-and-memory) The listener as built: sockets, tasks, the writer thread, and memory
 <!-- index:end -->
 
 ---
@@ -762,3 +763,28 @@ Template:
   ignored. Run locally with `cargo +nightly fuzz run <target>`; CI runs them from R-020.
 - Why: Spec 18 §3. Measured 2026-12-18: 40 seconds each on the development machine ran 760,000
   (`record_reader`), 551,000 (`config`), and 11.2 million (`segment_name`) inputs with no failure.
+
+## D-056 — The listener as built: sockets, tasks, the writer thread, and memory
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `driveby-listen` (R-005) binds every socket with `rustix` before anything else runs
+  (`SO_REUSEADDR`, `IPV6_V6ONLY`, non-blocking, backlog 4096), then starts a tokio runtime (features
+  `net`, `rt-multi-thread`, `time`, `sync`, `macros`, and `signal`; not `io-util`: the code uses
+  readiness and `try_read`/`try_write`, so the `bytes` crate isn't needed). One task per listening
+  socket and per connection; one **writer thread** owns the files, fed through a bounded
+  `std::sync::mpsc` queue of `record_queue` events that tasks never wait on (a full queue drops and
+  counts). Payload bytes are reserved from a semaphore of `buffered_bytes_total` bytes before they
+  are stored and released only once the writer has written the event, so the queue can't hold
+  memory past the limit. The writer flushes every second, checks free disk space every 10 seconds,
+  and writes `stats` and `limits` each minute (and at stop) with one line of counts to the log.
+  UDP datagrams' destination addresses and true lengths come from `recvmsg` with `IP_PKTINFO` and
+  `MSG_TRUNC`, in `harden::sys` (the only `unsafe` code the listener relies on; `libc` declares the
+  calls). Connection ids come from `getrandom` through `rustix`, so `rand` is dropped from the
+  sensors' dependencies. Shutdown: stop accepting, wait up to 5 s for connections to end, end the
+  rest with `close = "shutdown"`, wait up to 2 s more, then let the writer finish and close the
+  segment. Exit codes as spec 06 §7; an empty port list is a configuration error.
+- Why: A dedicated thread keeps blocking file I/O (including `fsync` at rotation) off the runtime's
+  workers. Counting memory until the write is the only way to make `buffered_bytes_total` a real
+  bound under a flood: measured 2026-12-18, 800 hanging connections each sending 70 KiB peaked at
+  37 MiB resident in a debug build (spec 19 §4). `getrandom` is one system call per connection,
+  cheap at the rates of P-1, and one crate fewer in the exposed process.

@@ -15,7 +15,10 @@ spec 17 §3: bind everything, drop privileges, sandbox, then start accepting.
   (default `0.0.0.0` and `::`, with `IPV6_V6ONLY` so both families are separate sockets). A port
   that can't be bound is a start-up error naming the port (another program has it), unless the entry
   says `optional = true`.
-- **UDP ports** the same way. Each datagram is one `dgram` event. **UDP is never answered** (D-010).
+- **UDP ports** the same way. Each datagram is one `dgram` event. **UDP is never answered** (D-010):
+  the UDP code has no call that sends. Each socket asks the kernel for every datagram's
+  destination address (`IP_PKTINFO`, `IPV6_RECVPKTINFO`) and its true length (`MSG_TRUNC`), so a
+  wildcard socket records where a datagram was sent while copying only `udp_keep` bytes.
 - **The catch-all port** (`all-ports-and-capture` only, spec 07 §3): one extra TCP port (default
   `65000`) where nftables sends every other port's connections; the listener reads
   `SO_ORIGINAL_DST` and records the original destination port. A connection made straight to the
@@ -106,6 +109,14 @@ listener closes, drops, or truncates, and **counts**; it never blocks, waits for
 Counted drops are reported in a `limits` event per source per minute (not one event per drop, so a
 flood can't multiply writes) and in the per-minute `stats` event (spec 09 §2).
 
+`buffered_bytes_total` covers every payload byte the listener holds: a connection's kept bytes
+and handshake bytes are reserved before they are stored and released only after the writer has
+written the event, so the queue can't grow memory past it either. A datagram whose bytes can't be
+reserved at once is dropped and counted (`dropped_queue`). `tracked_sources` must be at least
+`max_connections`; a source with an open connection is never forgotten, and when the table is full
+the least recently seen tenth of the idle sources are. Accept errors (such as running out of
+descriptors) are counted and the accept loop pauses 50 ms (D-056).
+
 ## 6. What is recorded
 For each TCP connection, one `conn` event written when it ends (spec 09 §2 has the exact fields):
 a random 128-bit id; start and end times (microseconds, UTC); source and destination address and
@@ -124,7 +135,8 @@ stop), a `stats` event every minute (connections open, accepted, closed by reaso
 queue depth, memory in use), and `limits` events (§5).
 
 ## 7. Operation
-- **Signals:** `SIGTERM`/`SIGINT` stop accepting, give open connections up to 5 s, record the rest
+- **Signals:** `SIGTERM`/`SIGINT` stop accepting (and stop reading UDP), give open connections up to
+  5 s, record the rest
   with `close = "shutdown"`, close and rename the current segment, and exit 0. There is no reload:
   a configuration change means a restart (rebinding needs the privileges that were dropped).
 - **Clock:** segment boundaries follow the wall clock (UTC). If the clock jumps backwards, the

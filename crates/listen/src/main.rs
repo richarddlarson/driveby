@@ -1,37 +1,115 @@
-//! `driveby-listen`: records every connection and datagram on the configured ports and, in banner mode, sends only fixed bytes (spec 06). It does nothing else (D-008).
+//! `driveby-listen`: records every connection and datagram on the configured ports and, in banner
+//! mode, sends only fixed bytes (spec 06). It does nothing else (D-008).
 
 #![forbid(unsafe_code)]
 #![deny(clippy::indexing_slicing)]
 
+mod banner;
+mod conn;
+mod counters;
+mod limits;
+mod run;
+mod settings;
+mod udp;
+mod writer;
+
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt;
 use std::process::ExitCode;
 
 use driveby_config::sensor_args::{self, SensorCommand};
+use driveby_config::{Severity, escape};
 
 const PROGRAM: &str = "driveby-listen";
 const ABOUT: &str =
     "Records every connection and datagram on DriveBy's configured ports (spec 06).";
 
+/// Exit codes (spec 06 §7).
+const EXIT_CONFIG: u8 = 2;
+const EXIT_BIND: u8 = 3;
+
 fn main() -> ExitCode {
     let env_config = std::env::var_os(driveby_config::CONFIG_ENV);
-    match sensor_args::parse(std::env::args_os().skip(1), env_config) {
+    let (path, check) = match sensor_args::parse(std::env::args_os().skip(1), env_config) {
         Ok(SensorCommand::Version) => {
             println!("{}", driveby_config::version_line(PROGRAM));
-            ExitCode::SUCCESS
+            return ExitCode::SUCCESS;
         }
         Ok(SensorCommand::Help) => {
             print!("{}", sensor_args::usage(PROGRAM, ABOUT));
-            ExitCode::SUCCESS
+            return ExitCode::SUCCESS;
         }
-        Ok(SensorCommand::Run { .. } | SensorCommand::Check { .. }) => {
-            eprintln!("{PROGRAM}: not built yet (roadmap R-005)");
-            ExitCode::FAILURE
-        }
+        Ok(SensorCommand::Run { config }) => (config, false),
+        Ok(SensorCommand::Check { config }) => (config, true),
         Err(error) => {
             eprintln!(
                 "{PROGRAM}: {error}\n\n{}",
                 sensor_args::usage(PROGRAM, ABOUT)
             );
-            ExitCode::from(2)
+            return ExitCode::from(EXIT_CONFIG);
         }
+    };
+    start(&path, check)
+}
+
+/// Loads the configuration, then checks it (`--check`) or binds and runs.
+fn start(path: &std::path::Path, check: bool) -> ExitCode {
+    let loaded = match driveby_config::load(path) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            eprintln!("{PROGRAM}: {error}");
+            return ExitCode::from(EXIT_CONFIG);
+        }
+    };
+    for warning in loaded
+        .warnings
+        .iter()
+        .filter(|p| p.severity == Severity::Warning)
+    {
+        eprintln!("{PROGRAM}: {}", escape(&warning.to_string()));
     }
+    let settings = settings::Settings::new(&loaded);
+    if settings.tcp.is_empty() && settings.udp.is_empty() {
+        eprintln!("{PROGRAM}: no ports to listen on: add [[listen.port]] entries");
+        return ExitCode::from(EXIT_CONFIG);
+    }
+    for port in &settings.skipped {
+        eprintln!(
+            "{PROGRAM}: port {port} is in emulate mode; driveby-emulate isn't built yet (R-025)"
+        );
+    }
+    if check {
+        println!(
+            "{}: the configuration is valid for {PROGRAM} ({} TCP and {} UDP ports)",
+            escape(&path.display().to_string()),
+            settings.tcp.len(),
+            settings.udp.len()
+        );
+        return ExitCode::SUCCESS;
+    }
+
+    // The sensor's own folder under raw/ (spec 09 §1); the package creates raw/ itself.
+    if let Err(e) = DirBuilder::new()
+        .recursive(true)
+        .mode(driveby_record::writer::DIR_MODE)
+        .create(&settings.sensor_dir)
+    {
+        eprintln!(
+            "{PROGRAM}: cannot create {}: {e}",
+            escape(&settings.sensor_dir.display().to_string())
+        );
+        return ExitCode::FAILURE;
+    }
+
+    let bound = match run::bind(&settings) {
+        Ok(bound) => bound,
+        Err(e) => {
+            eprintln!(
+                "{PROGRAM}: cannot bind {} {}: {}",
+                e.protocol, e.address, e.error
+            );
+            return ExitCode::from(EXIT_BIND);
+        }
+    };
+    run::run(settings, bound)
 }
