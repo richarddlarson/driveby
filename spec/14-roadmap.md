@@ -84,21 +84,17 @@ moves there (newest first) and is replaced by the new one.
 - **Done when:** the gate passes locally with every crate present.
 
 ### R-003 — CI and repository protection
-- **Status:** In progress (2026-12-18; D-052). The workflows and Dependabot configuration are written,
-  and the repository now requires SHA-pinned actions. Left: their first run on the session's pull
-  request, then the three rulesets of spec 04 with the check names of D-052.
-- **Steps:** `ci.yml` (check: format, `cargo deny`, the UI's checks and bundle comparison; test on
-  Linux x86_64 and ARM64; the musl release build), `codeql.yml`, `scorecard.yml`, `dependabot.yml`
-  entries for Cargo, npm, Docker, and Actions; then the rulesets of spec 04 with the check names.
-- **Done when:** a pull request runs every check and `main` is protected.
-
-## Phase 1: The sensors
+- **Status:** Done (2026-12-18; D-052). `ci.yml`, `codeql.yml`, `scorecard.yml`, and `dependabot.yml`
+  merged as PR #2, all green on their first run (CI 0:43–1:49 per job). The rulesets of spec 04 are
+  in place: "Protect main" (pull requests and merge commits only, the three checks of D-052
+  required, no force-push or deletion, admin bypass only through a pull request), and the two
+  release-tag rulesets. Actions must be pinned to commit SHAs.
 
 ### R-004 — `driveby-record` and `driveby-config`
-- **Status:** Planned. Spec 09 §2–4, 13 §3. The event types, the JSON Schema generation, segment
-  naming and time arithmetic, the writer (rotate, rename, fsync) and the reader (bounded lines, torn
-  last line), the configuration types and validation. Fuzz targets for the reader and the
-  configuration parser.
+- **Status:** Done (2026-12-18; D-053, D-054, D-055). Spec 09 §2–4, 13 §3. The event types and their
+  generated JSON Schema, segment names (with restart numbers) and UTC time arithmetic, the writer
+  and the reader, the configuration's types, presets, value syntaxes, and validation, the annotated
+  template, and fuzz targets for the reader, the configuration, and segment names.
 
 ### R-005 — `driveby-listen`, silent mode
 - **Status:** Planned. Spec 06 §1–2, §5–7. TCP and UDP ports, every limit, `conn`/`dgram`/`stats`/

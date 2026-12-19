@@ -84,6 +84,7 @@ context = "internet"                 # internet | forwarded | lan (D-011)
 [storage]
 data_dir = "/var/lib/driveby"
 segment = "5m"                       # 1m | 5m | 10m | 15m | 30m | 60m (D-015)
+min_free_disk = "1GiB"               # or a percentage; below it, sensors drop payload bytes
 
 [retention]
 raw = "forever"
@@ -96,10 +97,12 @@ addresses = ["0.0.0.0", "::"]
 default_response = "banner"          # banner | silent (D-010)
 tls_certificate = "/etc/driveby/tls/cert.pem"
 tls_key = "/etc/driveby/tls/key.pem" # readable by driveby-sensor only
-# Limits (spec 06 §5); defaults shown
+threads = 0                          # 0: one per CPU, at most 4
+# Limits (spec 06 §5); defaults shown; the template lists every one
 max_connections = 4096
 max_connections_per_source = 32
 rx_cap = "64KiB"
+rx_max = "4MiB"
 idle_timeout = "15s"
 total_timeout = "60s"
 
@@ -108,6 +111,7 @@ port = 80
 protocol = "tcp"
 # response = "silent"                # overrides default_response
 # preset = "http"                    # default: by port number (spec 06 §4)
+# optional = true                    # skip the port if it can't be bound
 
 [[listen.port]]
 port = 123
@@ -116,11 +120,18 @@ protocol = "udp"                     # recorded only, never answered
 [listen.catch_all]                   # used only with all-ports-and-capture
 port = 65000
 
+[listen.preset.smtp]                 # define a preset or replace a built-in one (spec 06 §4)
+greeting = '220 mail.example.org ESMTP\r\n'   # escapes: \r \n \t \0 \\ \xNN (single quotes)
+framing = "line"                     # http_head | line | chunk
+replies = ['250 mail.example.org\r\n', '250 2.0.0 Ok\r\n']
+# greet_after = "0s", max_replies = 5, close_after_reply = false, tls = "auto" | "off"
+
 [capture]
 enabled = true                       # can be off even in ports-and-capture (D-009)
 interfaces = []                      # empty: the default route's interface
 snaplen = 256
 max_packets_per_second = 20000
+rcvbuf = "8MiB"
 
 [reports]
 dir = "/var/lib/driveby/reports"
@@ -151,7 +162,22 @@ target = "none"                      # none | rsync | git | s3 (spec 12 §7)
 redact_sensor = true
 ```
 
-Validation includes: ports in range and claimed once; the catch-all port not also listed; the
-viewer's port not recorded; `total_timeout` shorter than one segment; limits within sane bounds; the
-segment length one of the allowed values; key files existing with mode `0600` or `0640` and the
-right owner; the TLS key readable only by `driveby-sensor`; time zone known.
+Sizes are text (`"512"`, `"64KiB"`, `"2MB"`: `KiB`, `MiB`, `GiB`, `TiB` are powers of 1024; `KB`,
+`MB`, `GB`, `TB` of 1000), durations are `500ms`, `15s`, `5m`, `6h`, `14d`, `2w`, disk amounts a
+percentage (1 % to 99 %) or a size, and ranges `192.0.2.0/24` (host bits must be zero) or a bare
+address. `deploy/config/driveby.toml` is the annotated template; a test proves it valid (D-054).
+
+Validation (`driveby-config::validate`, run by every program at start; errors stop it, warnings
+are printed) includes: ports claimed once per protocol and not the catch-all port; UDP ports with
+no `response` or `preset` (D-010); presets that exist and whose bytes parse (each at most 64 KiB,
+at most 32 replies, `greet_after` at most 30 s); `total_timeout` shorter than one segment and
+`idle_timeout` from 1 s to `total_timeout`; every limit within bounds (`rx_cap` 1–256 KiB,
+`tls_hello_cap` 1–64 KiB, `udp_keep` up to 64 KiB, which keeps every record under the 1 MiB line
+limit; `max_connections` up to 1,000,000, `threads` up to 64, `record_queue` 100 to 10,000,000,
+`tracked_sources` 1,000 to 10,000,000; bursts at least their rates); a valid sensor id; an
+absolute data folder without `.` or `..`; `hard_limit` above `soft_limit`; `snaplen` 64–65,535 and
+valid interface names; a resolver that is `system` or an address; a warning for
+`all-ports-and-capture` in `forwarded` context. Checked where they are used, later: the viewer's
+port not recorded (R-017); key files existing with mode `0600` or `0640` and the right owner, and
+the time zone known (R-010, R-016); the TLS key readable only by `driveby-sensor` (the listener, at
+start).

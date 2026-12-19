@@ -3,6 +3,6 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 # Product and protocol names are words, not code.
-doc-valid-idents = ["DriveBy", "ClientHello", "ServerHello", "KEXINIT", "JavaScript", "TypeScript", "GitHub", ".."]
+doc-valid-idents = ["DriveBy", "ClientHello", "ServerHello", "KEXINIT", "JavaScript", "TypeScript", "GitHub", "MaxMind", "GreyNoise", "AbuseIPDB", "IPinfo", "InternetDB", "GeoLite2", ".."]
 # The disallowed methods of spec 10 §5 (egress) and spec 12 §6 arrive with the crates they name
 # (R-013, R-015): clippy rejects paths to crates the workspace doesn't use yet.

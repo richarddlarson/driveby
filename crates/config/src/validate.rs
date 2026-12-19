@@ -1,0 +1,507 @@
+//! The checks every program runs on the configuration at start, and `driveby config check`
+//! (spec 13 §3). A problem names the key it is about and says what is wrong; errors stop every
+//! program, warnings are printed and the program goes on.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::path::Component;
+
+use crate::file::{CaptureLevel, Config, Context, Protocol, Response};
+use crate::presets;
+use crate::units::{DiskAmount, Duration, Size};
+
+/// How serious a problem is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    /// Printed; the program goes on.
+    Warning,
+    /// Every program refuses to start.
+    Error,
+}
+
+/// One thing wrong with a configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// How serious it is.
+    pub severity: Severity,
+    /// The key it is about, for example `listen.port[3].preset`.
+    pub key: String,
+    /// What is wrong.
+    pub message: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let word = match self.severity {
+            Severity::Warning => "warning",
+            Severity::Error => "error",
+        };
+        write!(f, "{word}: {}: {}", self.key, self.message)
+    }
+}
+
+struct Problems(Vec<Problem>);
+
+impl Problems {
+    fn error(&mut self, key: impl Into<String>, message: impl Into<String>) {
+        self.0.push(Problem {
+            severity: Severity::Error,
+            key: key.into(),
+            message: message.into(),
+        });
+    }
+
+    fn warn(&mut self, key: impl Into<String>, message: impl Into<String>) {
+        self.0.push(Problem {
+            severity: Severity::Warning,
+            key: key.into(),
+            message: message.into(),
+        });
+    }
+
+    fn range<T: PartialOrd + fmt::Display + Copy>(&mut self, key: &str, value: T, low: T, high: T) {
+        if value < low || value > high {
+            self.error(key, format!("{value} is outside {low} to {high}"));
+        }
+    }
+}
+
+const KIB: u64 = 1 << 10;
+const MIB: u64 = 1 << 20;
+const GIB: u64 = 1 << 30;
+
+/// Every problem with `config`, errors and warnings, in the order of the file's sections.
+pub fn validate(config: &Config) -> Vec<Problem> {
+    let mut p = Problems(Vec::new());
+    sensor(config, &mut p);
+    storage(config, &mut p);
+    listen(config, &mut p);
+    capture(config, &mut p);
+    other(config, &mut p);
+    p.0
+}
+
+fn sensor(config: &Config, p: &mut Problems) {
+    let sensor = &config.sensor;
+    if let Some(id) = &sensor.id
+        && driveby_record::SensorId::new(id).is_none()
+    {
+        p.error(
+            "sensor.id",
+            "use 1 to 32 characters from a-z, 0-9, and -, not starting or ending with -",
+        );
+    }
+    if sensor.exclude_ports.contains(&0) {
+        p.error("sensor.exclude_ports", "port 0 is not a port");
+    }
+    if config.sensor.capture_level == CaptureLevel::AllPortsAndCapture
+        && config.network.context == Context::Forwarded
+    {
+        p.warn(
+            "sensor.capture_level",
+            "all-ports-and-capture behind a router that forwards only some ports sees only those ports",
+        );
+    }
+    for (i, host) in config.network.host.iter().enumerate() {
+        let key = format!("network.host[{i}]");
+        if host.name.is_empty()
+            || host.name.chars().count() > 64
+            || host.name.chars().any(char::is_control)
+        {
+            p.error(format!("{key}.name"), "use 1 to 64 printable characters");
+        }
+        if host.mac.is_none() && host.address.is_none() {
+            p.error(&key, "give a mac or an address");
+        }
+        if let Some(mac) = &host.mac {
+            let parts: Vec<&str> = mac.split(':').collect();
+            if parts.len() != 6
+                || !parts
+                    .iter()
+                    .all(|b| b.len() == 2 && b.bytes().all(|c| c.is_ascii_hexdigit()))
+            {
+                p.error(
+                    format!("{key}.mac"),
+                    "write a MAC address as 00:11:22:33:44:55",
+                );
+            }
+        }
+    }
+}
+
+fn storage(config: &Config, p: &mut Problems) {
+    let dir = &config.storage.data_dir;
+    if !dir.is_absolute()
+        || dir
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        || dir.parent().is_none()
+    {
+        p.error(
+            "storage.data_dir",
+            "use an absolute path without . or .. that is not / itself",
+        );
+    }
+    if let DiskAmount::Bytes(Size(bytes)) = config.storage.min_free_disk
+        && bytes < 16 * MIB
+    {
+        p.error("storage.min_free_disk", "use at least 16MiB");
+    }
+    let r = &config.retention;
+    let order = match (r.soft_limit, r.hard_limit) {
+        (DiskAmount::Percent(s), DiskAmount::Percent(h)) => Some(s < h),
+        (DiskAmount::Bytes(s), DiskAmount::Bytes(h)) => Some(s < h),
+        _ => None,
+    };
+    if order == Some(false) {
+        p.error("retention.hard_limit", "must be above retention.soft_limit");
+    }
+}
+
+fn listen(config: &Config, p: &mut Problems) {
+    let l = &config.listen;
+    let segment = Duration(config.storage.segment.micros() / 1_000);
+    p.range("listen.threads", u64::from(l.threads), 0, 64);
+    p.range(
+        "listen.max_connections",
+        u64::from(l.max_connections),
+        1,
+        1_000_000,
+    );
+    p.range(
+        "listen.max_connections_per_source",
+        u64::from(l.max_connections_per_source),
+        1,
+        u64::from(l.max_connections.max(1)),
+    );
+    p.range(
+        "listen.accept_rate_per_source",
+        u64::from(l.accept_rate_per_source),
+        1,
+        100_000,
+    );
+    if l.accept_burst_per_source < l.accept_rate_per_source {
+        p.error(
+            "listen.accept_burst_per_source",
+            "must be at least listen.accept_rate_per_source",
+        );
+    }
+    p.range("listen.rx_cap", l.rx_cap, Size(KIB), Size(256 * KIB));
+    p.range("listen.rx_max", l.rx_max, l.rx_cap, Size(GIB));
+    p.range(
+        "listen.tls_hello_cap",
+        l.tls_hello_cap,
+        Size(KIB),
+        Size(64 * KIB),
+    );
+    p.range(
+        "listen.idle_timeout",
+        l.idle_timeout,
+        Duration(1_000),
+        l.total_timeout,
+    );
+    if l.total_timeout >= segment {
+        p.error(
+            "listen.total_timeout",
+            format!("must be shorter than one segment ({segment}), so a connection is never counted twice (spec 09 §4)"),
+        );
+    }
+    p.range(
+        "listen.buffered_bytes_total",
+        l.buffered_bytes_total,
+        l.rx_cap,
+        Size(4 * GIB),
+    );
+    p.range(
+        "listen.record_queue",
+        u64::from(l.record_queue),
+        100,
+        10_000_000,
+    );
+    p.range(
+        "listen.chunk_timeline",
+        u64::from(l.chunk_timeline),
+        0,
+        4096,
+    );
+    p.range("listen.udp_keep", l.udp_keep, Size(0), Size(64 * KIB));
+    p.range(
+        "listen.udp_rate_per_source",
+        u64::from(l.udp_rate_per_source),
+        1,
+        100_000,
+    );
+    if l.udp_burst_per_source < l.udp_rate_per_source {
+        p.error(
+            "listen.udp_burst_per_source",
+            "must be at least listen.udp_rate_per_source",
+        );
+    }
+    p.range(
+        "listen.tracked_sources",
+        u64::from(l.tracked_sources),
+        1_000,
+        10_000_000,
+    );
+    if !l.port.is_empty() && l.addresses.is_empty() {
+        p.error("listen.addresses", "list at least one address to listen on");
+    }
+    if l.default_response == Response::Emulate {
+        p.error(
+            "listen.default_response",
+            "use banner or silent; emulate is set per port",
+        );
+    }
+
+    ports(config, p);
+}
+
+fn ports(config: &Config, p: &mut Problems) {
+    let l = &config.listen;
+    let mut presets = presets::built_in();
+    for (name, preset) in &l.preset {
+        let key = format!("listen.preset.{name}");
+        if driveby_record::SensorId::new(name).is_none() {
+            p.error(
+                &key,
+                "name presets with 1 to 32 characters from a-z, 0-9, and -",
+            );
+        }
+        match preset.resolve(name) {
+            Ok(preset) => {
+                presets.insert(name.clone(), preset);
+            }
+            Err(message) => p.error(key, message),
+        }
+    }
+
+    let mut claimed = BTreeSet::new();
+    for (i, port) in l.port.iter().enumerate() {
+        let key = format!("listen.port[{i}]");
+        if port.port == 0 {
+            p.error(format!("{key}.port"), "port 0 is not a port");
+        }
+        if !claimed.insert((port.port, port.protocol)) {
+            p.error(
+                format!("{key}.port"),
+                format!("port {} is listed twice", port.port),
+            );
+        }
+        if port.protocol == Protocol::Udp {
+            if port.response.is_some() || port.preset.is_some() {
+                p.error(
+                    &key,
+                    "UDP is never answered (D-010): remove response and preset",
+                );
+            }
+            continue;
+        }
+        if port.response == Some(Response::Emulate) {
+            p.warn(
+                format!("{key}.response"),
+                "driveby-emulate isn't built yet (R-025); nothing listens on this port",
+            );
+        }
+        if let Some(name) = &port.preset
+            && !presets.contains_key(name)
+        {
+            p.error(
+                format!("{key}.preset"),
+                "no built-in or configured preset has this name",
+            );
+        }
+        if port.port == l.catch_all.port {
+            p.error(
+                format!("{key}.port"),
+                "this is the catch-all port (listen.catch_all.port)",
+            );
+        }
+    }
+    if config.sensor.capture_level == CaptureLevel::AllPortsAndCapture {
+        let catch_all = &l.catch_all;
+        if catch_all.port == 0 || config.sensor.exclude_ports.contains(&catch_all.port) {
+            p.error(
+                "listen.catch_all.port",
+                "use a port that is not 0 and not excluded",
+            );
+        }
+        if catch_all.response == Response::Emulate {
+            p.error("listen.catch_all.response", "use banner or silent");
+        }
+    }
+}
+
+fn capture(config: &Config, p: &mut Problems) {
+    let c = &config.capture;
+    p.range("capture.snaplen", u64::from(c.snaplen), 64, 65_535);
+    p.range(
+        "capture.max_packets_per_second",
+        u64::from(c.max_packets_per_second),
+        1,
+        10_000_000,
+    );
+    p.range("capture.rcvbuf", c.rcvbuf, Size(64 * KIB), Size(GIB));
+    for (i, name) in c.interfaces.iter().enumerate() {
+        // The kernel's rules for interface names (IFNAMSIZ).
+        if name.is_empty()
+            || name.len() > 15
+            || name == "."
+            || name == ".."
+            || name
+                .bytes()
+                .any(|b| b == b'/' || b == b':' || !b.is_ascii_graphic())
+        {
+            p.error(
+                format!("capture.interfaces[{i}]"),
+                "not a valid interface name",
+            );
+        }
+    }
+}
+
+fn other(config: &Config, p: &mut Problems) {
+    if config.reports.time_zone.is_empty() {
+        p.error(
+            "reports.time_zone",
+            "name a time zone, such as \"UTC\" or \"America/Chicago\"",
+        );
+    }
+    let resolver = &config.lookups.resolver;
+    if resolver != "system" && resolver.parse::<std::net::IpAddr>().is_err() {
+        p.error(
+            "lookups.resolver",
+            "use \"system\" or a resolver's address, such as \"9.9.9.9\"",
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn problems(text: &str) -> Vec<String> {
+        let config: Config = toml::from_str(text).unwrap();
+        validate(&config).iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn defaults_are_valid() {
+        assert_eq!(problems(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn ports_are_claimed_once_and_udp_is_never_answered() {
+        let found = problems(
+            r#"[[listen.port]]
+               port = 80
+               [[listen.port]]
+               port = 80
+               [[listen.port]]
+               port = 80
+               protocol = "udp"
+               [[listen.port]]
+               port = 123
+               protocol = "udp"
+               response = "banner"
+               [[listen.port]]
+               port = 65000
+               [[listen.port]]
+               port = 8080
+               preset = "nope""#,
+        );
+        assert_eq!(
+            found,
+            [
+                "error: listen.port[1].port: port 80 is listed twice",
+                "error: listen.port[3]: UDP is never answered (D-010): remove response and preset",
+                "error: listen.port[4].port: this is the catch-all port (listen.catch_all.port)",
+                "error: listen.port[5].preset: no built-in or configured preset has this name",
+            ]
+        );
+    }
+
+    #[test]
+    fn limits_and_timeouts_are_bounded() {
+        let found = problems(
+            r#"[storage]
+               segment = "1m"
+               [listen]
+               total_timeout = "60s"
+               rx_cap = "1MiB"
+               max_connections = 0"#,
+        );
+        assert!(
+            found
+                .iter()
+                .any(|f| f.contains("listen.total_timeout: must be shorter than one segment (1m)")),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().any(|f| f.starts_with("error: listen.rx_cap")),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .iter()
+                .any(|f| f.starts_with("error: listen.max_connections:")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn other_checks() {
+        let found = problems(
+            r#"[sensor]
+               id = "Bad Id"
+               capture_level = "all-ports-and-capture"
+               [network]
+               context = "forwarded"
+               [[network.host]]
+               name = "printer"
+               mac = "00:11:22:33:44"
+               [storage]
+               data_dir = "/var/../tmp"
+               [retention]
+               soft_limit = "90%"
+               hard_limit = "80%"
+               [capture]
+               interfaces = ["eth0", "../x"]
+               [listen.preset.Mine]
+               framing = "line"
+               greeting = '\q'"#,
+        );
+        let keys: Vec<&str> = found
+            .iter()
+            .map(|f| f.split(':').nth(1).unwrap().trim())
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "sensor.id",
+                "sensor.capture_level",
+                "network.host[0].mac",
+                "storage.data_dir",
+                "retention.hard_limit",
+                "listen.preset.Mine",
+                "listen.preset.Mine",
+                "capture.interfaces[1]",
+            ],
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn unknown_keys_and_bad_values_are_refused_when_read() {
+        for text in [
+            "[sensor]\nidd = \"x\"",
+            "[surprise]",
+            "[storage]\nsegment = \"7m\"",
+            "[listen]\nrx_cap = 65536",
+            "[sensor]\ncapture_level = \"everything\"",
+            "[[listen.port]]\nport = 70000",
+            "[sensor]\nexclude_sources = [\"10.0.0.1/8\"]",
+        ] {
+            assert!(toml::from_str::<Config>(text).is_err(), "{text}");
+        }
+    }
+}

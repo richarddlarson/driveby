@@ -89,8 +89,9 @@ listener closes, drops, or truncates, and **counts**; it never blocks, waits for
 |---------|---------|---------------|
 | `max_connections` | 4096 | New connections are accepted and closed at once (draining the backlog) and counted per source. |
 | `max_connections_per_source` | 32 | Same, for that source address (IPv6 sources are grouped by /64). |
-| `accept_rate_per_source` | 10/s, burst 50 | Same. |
+| `accept_rate_per_source`, `accept_burst_per_source` | 10/s, burst 50 | Same. |
 | `rx_cap` (bytes kept per connection) | 64 KiB | Further bytes are read and counted (`rx_len`), not stored (`rx_truncated = true`). |
+| `rx_max` (bytes read per connection) | 4 MiB | Closed (`close = "rx_cap"`), so one client can't keep the listener reading forever. |
 | `tls_hello_cap` | 16 KiB | The handshake is abandoned (`tls_error = "hello_too_large"`). |
 | `idle_timeout` | 15 s | Closed (`close = "idle"`). |
 | `total_timeout` | 60 s | Closed (`close = "total"`). |
@@ -98,9 +99,9 @@ listener closes, drops, or truncates, and **counts**; it never blocks, waits for
 | `record_queue` | 50,000 events | The event is dropped and counted (`dropped_queue`). |
 | `chunk_timeline` | 64 entries | Further chunk timings are not kept (the byte count still is). |
 | `udp_keep` (bytes kept per datagram) | 2 KiB | Truncated and flagged. |
-| `udp_rate_per_source` | 50/s, burst 200 | Dropped and counted per source. |
+| `udp_rate_per_source`, `udp_burst_per_source` | 50/s, burst 200 | Dropped and counted per source. |
 | `tracked_sources` | 100,000 | The least recently seen source's counters are forgotten. |
-| `min_free_disk` | 2 % or 1 GiB | Events are written without payload bytes (`rx_omitted = "disk"`) until space returns. |
+| `min_free_disk` (in `[storage]`, shared with the capture) | 1 GiB (or a percentage) | Events are written without payload bytes (`rx_omitted = "disk"`) until space returns. |
 
 Counted drops are reported in a `limits` event per source per minute (not one event per drop, so a
 flood can't multiply writes) and in the per-minute `stats` event (spec 09 §2).

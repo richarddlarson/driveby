@@ -10,3 +10,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+driveby-record.workspace = true
+serde.workspace = true
+sha2.workspace = true
+toml.workspace = true

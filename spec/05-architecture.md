@@ -139,6 +139,7 @@ the exact list is enforced by review and `cargo deny`.
 | `landlock` | filesystem sandbox | MIT / Apache-2.0 |
 | `seccompiler` | seccomp filter | Apache-2.0 |
 | `rand` (`std`, `std_rng`, `os_rng`) | connection ids | MIT / Apache-2.0 |
+| `sha2` | the configuration file's hash in `sensor` events (D-054) | MIT / Apache-2.0 |
 
 **The reporter** (`parse`, `driveby`) adds:
 
@@ -157,7 +158,8 @@ the exact list is enforced by review and `cargo deny`.
 
 `driveby` uses `clap` with its `derive` and `string` features; the sensors parse their four
 options with `std` (D-048). `xtask`, never shipped, uses `serde_json` for the UI's license check
-(D-050).
+(D-050). The fuzz targets in `fuzz/` (never shipped, not in the workspace) use `libfuzzer-sys`
+(D-055).
 
 Chosen later, each with its own decision: a YAML parser for the rule pack and Nuclei templates
 (R-014), a prefix-trie crate for address-range lookups (R-013), a DNS client for Team Cymru lookups
