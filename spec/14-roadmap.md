@@ -9,7 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 to 19 (second session; PRs #5 to #12 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 to 19 (second session; PRs #5 to #13 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -68,7 +68,8 @@ and chose:
 - a daily timer;
 - one download of each feed from the development machine, to check formats and terms.
 
-**R-013 is done** (D-071, Proposed):
+Then, at the owner's word, PR #13 was merged by `ci-shipper` once green, and the owner accepted
+D-071. **R-013 is done** (D-071):
 - a catalog of 33 feeds;
 - `egress`, whose only input is a catalog-built `SourceUrl`, tested with a recording fake network;
 - `driveby feeds update|list`, with checked, versioned storage that keeps the last good copy;
@@ -88,9 +89,8 @@ database).
 **Next:** R-014 (the rule pack, classification, and novelty). It brings the YAML parser decision
 and the YAML and pattern feeds deferred from R-013.
 
-Waiting on the owner:
-- D-071's review;
-- whether the `p0f/p0f` GitHub repository is an acceptable source for p0f's signatures.
+Waiting on the owner: whether the `p0f/p0f` GitHub repository is an acceptable source for p0f's
+signatures (D-071 point 3).
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.

@@ -1186,7 +1186,7 @@ Template:
 
 ## D-071 — Feeds and offline enrichment as built (R-013)
 - Date: 2026-12-19
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19)
 - Decision:
   1. **The owner's answers (2026-12-19).** Every free feed is on by default; the User-Agent is
      configurable (`[feeds] user_agent`) with a generic default (empty: the HTTP library's own,
