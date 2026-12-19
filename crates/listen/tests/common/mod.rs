@@ -58,6 +58,48 @@ pub fn free_port() -> u16 {
     }
 }
 
+/// The local ports in a `/proc/net` socket table whose state is `state` (`0A`: a TCP socket
+/// listening; `07`: a UDP socket bound).
+fn ports_in(table: &str, state: &str) -> Vec<u16> {
+    std::fs::read_to_string(format!("/proc/net/{table}"))
+        .unwrap_or_default()
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let local = fields.get(1)?;
+            (fields.get(3) == Some(&state))
+                .then(|| u16::from_str_radix(local.rsplit(':').next()?, 16).ok())
+                .flatten()
+        })
+        .collect()
+}
+
+/// Waits until every TCP port is listening and every UDP port is bound, on IPv4 and IPv6, read
+/// from `/proc/net` so the wait itself makes no connection a test would count.
+pub fn wait_bound(tcp: &[u16], udp: &[u16]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let tables = [
+            (ports_in("tcp", "0A"), tcp),
+            (ports_in("tcp6", "0A"), tcp),
+            (ports_in("udp", "07"), udp),
+            (ports_in("udp6", "07"), udp),
+        ];
+        if tables
+            .iter()
+            .all(|(bound, wanted)| wanted.iter().all(|p| bound.contains(p)))
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the listener didn't bind every port"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 pub struct Listener {
     pub child: Child,
     pub dir: PathBuf,
@@ -114,6 +156,23 @@ protocol = "udp"
             udp,
         };
         listener.wait_ready();
+        // The probe only shows the first port is listening; the listener binds the others one by
+        // one before it serves, so a test could otherwise reach a port that isn't bound yet.
+        let (mut tcp_ports, mut udp_ports) = (vec![tcp], vec![udp]);
+        for entry in ports.split("[[listen.port]]").skip(1) {
+            let port = entry
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("port = "))
+                .and_then(|p| p.trim().parse().ok());
+            if let Some(port) = port {
+                if entry.contains("protocol = \"udp\"") {
+                    udp_ports.push(port);
+                } else {
+                    tcp_ports.push(port);
+                }
+            }
+        }
+        wait_bound(&tcp_ports, &udp_ports);
         listener
     }
 

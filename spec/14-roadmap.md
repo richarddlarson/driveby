@@ -9,7 +9,7 @@ Status values: **Idea** (captured, not designed) · **Planned** (designed, sched
 **In progress** · **Done**.
 
 ## Where we left off (updated at the end of each working session)
-**2026-12-18 (second session; PRs #5 to #8 merged; R-011 on its branch):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
+**2026-12-18 to 19 (second session; PRs #5 to #9 merged):** At the owner's word, `ci-shipper` pushed R-003's branch and merged PR #2 once CI was
 green, and the three rulesets of spec 04 were created ("Protect main" requiring the three CI checks;
 release tags created only by the owner and never moved or deleted): **R-003 done**. Then the owner
 asked for R-004 to R-008 while away, with a decision record at the end. **R-004 to R-008 done**,
@@ -44,6 +44,10 @@ and rollups, and `driveby run` for those steps. Found while building it: `raw/` 
 sensors' group, so the reporter now treats its links and odd files as hostile; per-key sketches at
 precision 14 would not fit a Raspberry Pi (precision 10, sparse); and the `zstd` crate is
 BSD-3-Clause, not MIT (spec 05 corrected).
+Then, at the owner's word, PR #9 was merged by `ci-shipper` once green (the static musl builds
+compiled libzstd on both architectures). On 2026-12-19 the owner reviewed D-061 and D-062 and
+accepted both, keeping a size `soft_limit` measuring DriveBy's own data, precision 10 for each
+row's distinct-source count, and tamper checks as sealed files are read (no re-check command).
 **Next:** R-012 (parsers and protocol identification).
 Waiting on the owner: Q1 to Q7 and the earlier Proposed decisions (D-001 to D-052), when
 convenient.
