@@ -903,8 +903,9 @@ Template:
 
 ## D-061 — The `driveby` command's first commands as built: init, config, status, dump
 - Date: 2026-12-18
-- Status: Proposed (the questions `init` asks, its refusal without the accounts, and the
-  certificate's generic name were the owner's choices, 2026-12-18)
+- Status: Accepted (the owner, 2026-12-19; the questions `init` asks, its refusal without the
+  accounts, and the certificate's generic name were the owner's choices on 2026-12-18; at the
+  review the owner kept a size `soft_limit` measuring DriveBy's own data)
 - Decision: R-010 builds spec 13 §2's `init`, `config check|show`, `status`, and `dump` with these
   choices.
   **`init`**, as the owner chose, asks three questions on standard input: the capture level, the
@@ -969,7 +970,9 @@ Template:
 
 ## D-062 — Sealing, summaries, and rollups as built
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted (the owner, 2026-12-19; at the review the owner kept precision 10 for each
+  row's distinct-source count and tamper checks as sealed files are read, with no separate
+  re-check command)
 - Decision: R-011 builds spec 09 §5–6 and the first three steps of `driveby run`.
   **Reading `raw/` safely.** The sensors' group can write to `raw/`, so a compromised sensor could
   put a symbolic link, a hard link, or a FIFO where a segment should be. The reporter therefore:
