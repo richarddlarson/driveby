@@ -61,9 +61,9 @@ pub fn server_config(certificate: &Path, key: &Path) -> Result<Arc<rustls::Serve
             shown(certificate)
         ));
     }
-    // `ring` keeps the static musl builds free of C (D-023). rustls 0.23.48 deprecated its default
-    // provider for lacking post-quantum key exchange, which a honeypot's handshake doesn't need
-    // (D-057).
+    // `ring` cross-compiles to the static musl targets more simply than `aws-lc-rs` (D-023).
+    // rustls 0.23.48 deprecated its provider for lacking post-quantum key exchange, which a
+    // honeypot's handshake doesn't need (D-057).
     #[allow(
         deprecated,
         reason = "the ring provider is the one D-023 chose; see D-057"

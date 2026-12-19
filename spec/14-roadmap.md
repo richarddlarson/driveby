@@ -112,9 +112,12 @@ moves there (newest first) and is replaced by the new one.
   (spec 19 §4). Writing the certificate moved to `driveby init` (R-010); the tests make their own.
 
 ### R-007 — Hardening and systemd units
-- **Status:** Planned. Spec 17 §3, 16 §2. `driveby-harden` (capabilities, `no_new_privs`, rlimits,
-  Landlock, seccomp allowlists per program), the units and their sandboxing, tests that prove the
-  sandbox (an attempt to `execve` or `connect` from a hardened test process fails).
+- **Status:** Done (2026-12-18; D-058). Spec 17 §3, 16 §2. `driveby-harden` (account switch,
+  capabilities, `no_new_privs`, limits, Landlock, seccomp allowlists per program) applied by the
+  listener after binding; `deploy/systemd/driveby-listen.service` (exposure 1.5) and `cargo xtask
+  units`; the sandbox proof (12 probes) and the filter's rules run in a BPF interpreter; CI runs
+  the listener's tests against the static musl builds. The capture unit and allowlist come with
+  R-008, the reporter's units with its commands.
 
 ### R-008 — `driveby-capture`
 - **Status:** Planned. Spec 07 §2. `AF_PACKET`, the BPF filter builder and its tests, the pcapng

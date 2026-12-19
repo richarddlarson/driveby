@@ -17,7 +17,12 @@ use std::time::{Duration, Instant};
 use driveby_record::event::{Conn, Dgram, ListenStats};
 use driveby_record::{Event, SegmentReader};
 
-pub const BIN: &str = env!("CARGO_BIN_EXE_driveby-listen");
+/// The listener under test: this build's, or another (CI's static release build) named by
+/// `DRIVEBY_LISTEN_BIN`.
+pub fn bin() -> std::ffi::OsString {
+    std::env::var_os("DRIVEBY_LISTEN_BIN")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_driveby-listen").into())
+}
 
 pub fn temp_dir(test: &str) -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -88,7 +93,7 @@ protocol = "udp"
         );
         std::fs::write(dir.join("driveby.toml"), config).unwrap();
         prepare_tls(&dir);
-        let child = Command::new(BIN)
+        let child = Command::new(bin())
             .arg("--config")
             .arg(dir.join("driveby.toml"))
             .stderr(Stdio::piped())

@@ -37,7 +37,16 @@ far: `record_reader`, `config`, `segment_name` (R-004).
 - **Never answering UDP:** send datagrams to every UDP port and assert nothing comes back.
 - **Sandbox proof:** a test binary goes through `driveby-harden`'s start-up sequence, then tries
   `execve`, `connect`, opening a file outside `raw/`, and `ptrace`; each must fail (or the process
-  must be killed, for seccomp).
+  must be killed, for seccomp). As built (`crates/harden/tests/sandbox.rs`, D-058): each probe is a
+  child process that hardens and then execs, spawns, opens a socket, connects one opened before,
+  answers UDP, reads or writes outside its folder, reads its own records, or hardens with a second
+  thread or (as root in a user namespace, where allowed) without a usable account; seccomp's kills
+  and Landlock's refusals are checked, and normal work (folders, files, renames, threads) must
+  succeed. `ptrace` and the argument rules (`PROT_EXEC`, process `clone`, `sendto` with a
+  destination, `tgkill` elsewhere, `clone3`) are proved by running the compiled filter in a small
+  BPF interpreter, on any architecture. CI also runs the listener's tests against the static
+  release build (`DRIVEBY_LISTEN_BIN`), so the allowlist is checked with musl on both
+  architectures.
 - **The reporter end to end:** `driveby run` over a corpus-built data folder with fixture feeds;
   golden summaries and report data compared as `insta` snapshots.
 - **Egress:** the full run with a recording fake network layer; the test fails if any request goes to
@@ -70,7 +79,8 @@ within the budgets of spec 19 §2 and that every drop is counted.
 - **Accessibility:** an automated axe-core check on each section.
 
 ## 7. Packaging and deployment checks
-- `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2).
+- `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
+  units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.
 - The `.deb` installs, starts, records a connection, and uninstalls cleanly in a Debian container.
 - The container image runs as non-root with a read-only root filesystem and passes a scan (Trivy or
   Grype) with no known vulnerabilities above "low".

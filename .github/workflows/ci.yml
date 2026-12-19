@@ -44,6 +44,8 @@ jobs:
           package-manager-cache: false
       - name: Report UI (types, lint, tests, licenses, committed bundle)
         run: cargo xtask ui --check
+      - name: systemd units (exposure at most 2.0)
+        run: cargo xtask units
 
   test:
     name: Test (${{ matrix.name }})
@@ -68,8 +70,17 @@ jobs:
         run: cargo test --workspace --locked
       - name: Release build
         run: cargo build --release --locked
+      - name: Install the musl C compiler (for ring's C and assembly)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - name: Static release build (${{ matrix.target }})
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Listener tests against the static build (its seccomp allowlist, with musl)
+        env:
+          DRIVEBY_LISTEN_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/driveby-listen
+        run: cargo test --locked -p driveby-listen --test listen --test banner
       - name: Smoke test
         env:
           BIN: target/${{ matrix.target }}/release

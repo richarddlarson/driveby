@@ -269,7 +269,7 @@ fn configuration_and_bind_errors_have_their_exit_codes() {
     let dir = temp_dir("errors");
     let path = dir.join("bad.toml");
     std::fs::write(&path, "[listen]\nsurprise = 1\n").unwrap();
-    let out = Command::new(BIN)
+    let out = Command::new(bin())
         .arg("--config")
         .arg(&path)
         .output()
@@ -287,7 +287,7 @@ fn configuration_and_bind_errors_have_their_exit_codes() {
         ),
     )
     .unwrap();
-    let out = Command::new(BIN)
+    let out = Command::new(bin())
         .arg("--config")
         .arg(&path)
         .output()
@@ -295,7 +295,7 @@ fn configuration_and_bind_errors_have_their_exit_codes() {
     assert_eq!(out.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&out.stderr).contains(&format!("127.0.0.1:{port}")));
     // --check validates and exits.
-    let out = Command::new(BIN)
+    let out = Command::new(bin())
         .args(["--check", "--config"])
         .arg(&path)
         .output()

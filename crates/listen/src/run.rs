@@ -33,6 +33,13 @@ pub struct Bound {
     udp: Vec<(u16, IpAddr, std::net::UdpSocket)>,
 }
 
+impl Bound {
+    /// The number of bound sockets.
+    pub fn sockets(&self) -> u64 {
+        (self.tcp.len() + self.udp.len()) as u64
+    }
+}
+
 /// Why binding failed: the port and the error.
 #[derive(Debug)]
 pub struct BindError {
@@ -229,7 +236,8 @@ async fn serve(
             Arc::clone(&shared),
         ));
     }
-    eprintln!("{PROGRAM}: recording on {ports} ports");
+    let plural = if ports == 1 { "" } else { "s" };
+    eprintln!("{PROGRAM}: recording on {ports} port{plural}");
     tokio::select! {
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}

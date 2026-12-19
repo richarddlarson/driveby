@@ -17,9 +17,12 @@ pub const MAX_LINE: usize = 1 << 20;
 /// The mode of new segment files: the sensor writes, the reporter (group `driveby`) reads.
 pub const FILE_MODE: u32 = 0o640;
 
-/// The mode of new hour folders: setgid, so files keep the `driveby` group, and group-writable,
-/// so the reporter can rename and remove sealed files (spec 05 §2).
-pub const DIR_MODE: u32 = 0o2770;
+/// The mode new folders are created with: group-writable, so the reporter can rename and remove
+/// sealed files (spec 05 §2). The setgid bit isn't asked for: Linux gives every folder made inside
+/// a setgid folder that bit and its group, so folders under the package's `raw/` (`2770`, group
+/// `driveby`) get both, and systemd's `RestrictSUIDSGID=yes` refuses a `mkdir` that asks for it
+/// (D-058).
+pub const DIR_MODE: u32 = 0o770;
 
 const BUFFER: usize = 64 * 1024;
 

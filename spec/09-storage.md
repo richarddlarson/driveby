@@ -114,7 +114,7 @@ folders `…/18/14/` and `…/18/15/`.
   the `stats` event each minute guarantees a file whenever the sensor ran), flushes at least once a
   second, and at the boundary closes, `fsync`s, and renames it (with `RENAME_NOREPLACE`, or a check
   first on filesystems without it, such as eCryptfs), then `fsync`s the folder. New files are
-  created with `O_EXCL` and `O_NOFOLLOW`, mode `0640`; new hour folders `2770` (D-053). Open `.part` files older than two
+  created with `O_EXCL` and `O_NOFOLLOW`, mode `0640`; new folders `0770`, which inherit the setgid bit and the `driveby` group from `raw/` (D-053, D-058). Open `.part` files older than two
   segment lengths are left by a crash; `driveby seal` closes them as they are (the reader skips a
   torn last line) and records that they were recovered.
 - A connection is written to the segment in which it **ends**. The reporter assigns each event to

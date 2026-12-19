@@ -4,6 +4,8 @@
 //!   (or with `--ui`).
 //! - `ui [--check]`: the report UI's checks, then a rebuild of `ui/dist/` (D-022). With `--check`,
 //!   the build goes to a scratch folder and must match the committed `ui/dist/` byte for byte.
+//! - `units`: `systemd-analyze security` on every unit in `deploy/systemd/`, which must rate each
+//!   at most [`MAX_EXPOSURE`] (spec 16 §2, spec 18 §7).
 
 use std::collections::BTreeMap;
 use std::env;
@@ -13,12 +15,16 @@ use std::process::{Command, ExitCode};
 
 type Result<T = ()> = std::result::Result<T, String>;
 
+/// The highest `systemd-analyze security` exposure a unit may have, in tenths ("OK" is up to 2.0).
+const MAX_EXPOSURE: &str = "20";
+
 const USAGE: &str = "\
 Usage: cargo xtask <task>
 
 Tasks:
   gate [--ui]    The commit gate (spec 04); --ui runs the UI checks even if ui/ is unchanged
   ui [--check]   The report UI's checks and a rebuild of ui/dist/; --check verifies instead
+  units          systemd-analyze security on deploy/systemd/*.service (exposure at most 2.0)
 ";
 
 fn main() -> ExitCode {
@@ -29,6 +35,7 @@ fn main() -> ExitCode {
         Some("ui") => {
             only_flags(&flags, &["--check"]).and_then(|()| ui(flags.contains(&"--check")))
         }
+        Some("units") => only_flags(&flags, &[]).and_then(|()| units(true)),
         _ => {
             eprint!("{USAGE}");
             return ExitCode::from(2);
@@ -89,6 +96,43 @@ fn output(dir: &Path, program: &str, args: &[&str]) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// units
+
+/// Rates every service unit; `required` makes a missing `systemd-analyze` an error (CI), otherwise
+/// the check is skipped with a note (a development machine without systemd).
+fn units(required: bool) -> Result {
+    let root = root();
+    if output(&root, "systemd-analyze", &["--version"]).is_none() {
+        if required {
+            return Err("systemd-analyze isn't available".to_owned());
+        }
+        println!("gate: systemd-analyze isn't available; unit checks skipped");
+        return Ok(());
+    }
+    let dir = root.join("deploy").join("systemd");
+    let mut services: Vec<PathBuf> = fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "service"))
+        .collect();
+    services.sort();
+    if services.is_empty() {
+        return Err(format!("no units in {}", dir.display()));
+    }
+    for service in services {
+        let path = service.to_string_lossy().into_owned();
+        let threshold = format!("--threshold={MAX_EXPOSURE}");
+        run(
+            &root,
+            "systemd-analyze",
+            &["security", "--offline=yes", "--no-pager", &threshold, &path],
+            &[],
+        )?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
 // gate
 
 fn gate(force_ui: bool) -> Result {
@@ -112,6 +156,7 @@ fn gate(force_ui: bool) -> Result {
     for step in steps {
         run(&root, &cargo, step, &[])?;
     }
+    units(false)?;
     if force_ui || ui_changed(&root) {
         ui(true)?;
     } else {

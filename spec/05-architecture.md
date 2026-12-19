@@ -135,9 +135,9 @@ the exact list is enforced by review and `cargo deny`.
 | `base64` | raw bytes in records | MIT / Apache-2.0 |
 | `tokio` (`net`, `time`, `rt-multi-thread`, `sync`, `macros`, `signal`) | async sockets (listener only) | MIT |
 | `rustls` (features `ring`, `std`, `tls12`; no `aws-lc-rs`, no logging) | TLS termination (listener only; driven by hand, no adapter crate) | Apache-2.0 / MIT / ISC |
-| `rustix` | system calls (capabilities, `prctl`, sockets, `AF_PACKET`) | Apache-2.0 WITH LLVM-exception / MIT |
-| `landlock` | filesystem sandbox | MIT / Apache-2.0 |
-| `seccompiler` | seccomp filter | Apache-2.0 |
+| `rustix` | system calls (capabilities, ids, limits, `prctl`, sockets, `AF_PACKET`, `uname` for the default sensor id) | Apache-2.0 WITH LLVM-exception / MIT |
+| `landlock` | filesystem, TCP, and scope sandbox (best effort up to ABI 6) | MIT / Apache-2.0 |
+| `seccompiler` (no default features: filters are built in Rust, not JSON) | seccomp filter | Apache-2.0 OR BSD-3-Clause |
 | `libc` | the declarations `harden::sys` and `capture::sys` call (spec 17 §3; D-056) | MIT / Apache-2.0 |
 | `sha2` | the configuration file's hash in `sensor` events (D-054) | MIT / Apache-2.0 |
 

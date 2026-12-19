@@ -144,7 +144,10 @@ pub fn sensor_id(config: &Config) -> driveby_record::SensorId {
         .as_deref()
         .and_then(driveby_record::SensorId::new)
         .unwrap_or_else(|| {
-            let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+            // uname() rather than /proc/sys/kernel/hostname, which systemd's ProcSubset=pid hides
+            // from the sensors (spec 16 §2): every program must derive the same id.
+            let uname = rustix::system::uname();
+            let host = uname.nodename().to_string_lossy();
             driveby_record::SensorId::from_host_name(host.trim())
         })
 }

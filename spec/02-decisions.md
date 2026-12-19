@@ -79,6 +79,7 @@ Template:
 - [D-055](#d-055--fuzzing-with-cargo-fuzz-in-a-standalone-crate) Fuzzing with cargo-fuzz in a standalone crate
 - [D-056](#d-056--the-listener-as-built-sockets-tasks-the-writer-thread-and-memory) The listener as built: sockets, tasks, the writer thread, and memory
 - [D-057](#d-057--banner-mode-and-tls-termination-as-built) Banner mode and TLS termination as built
+- [D-058](#d-058--sensor-hardening-and-the-listener-unit-as-built) Sensor hardening and the listener unit as built
 <!-- index:end -->
 
 ---
@@ -720,7 +721,7 @@ Template:
   a restart within a segment adds `_<n>` (2–99) before the extension, so a restarted sensor never
   touches an earlier file in any state; the name parser accepts only names the writer could write
   (proved by a fuzz target). **The writer** creates files with `O_EXCL`, `O_NOFOLLOW`, mode `0640`,
-  and hour folders `2770`; closes with `fsync`, `RENAME_NOREPLACE` (falling back to a check and a
+  and hour folders `0770`, which inherit setgid and the group from `raw/` (D-058); closes with `fsync`, `RENAME_NOREPLACE` (falling back to a check and a
   plain rename on filesystems without it), and an `fsync` of the folder; refuses an event whose line
   would pass 1 MiB; rotates when the wall clock reaches the segment's end (never early when the
   clock goes back). **The reader** holds one line at a time, skips and counts empty, over-long,
@@ -745,7 +746,7 @@ Template:
   (the bursts of spec 06 §5 as their own keys), `threads` (0: one per CPU, at most 4), and
   `[[listen.port]] optional`. The configuration's SHA-256 (in `sensor` events) uses `sha2`, which
   joins the sensors' dependencies. Without `[sensor] id`, the id comes from
-  `/proc/sys/kernel/hostname`. `deploy/config/driveby.toml` is the annotated template with the ports
+  `uname` (D-058; it was `/proc/sys/kernel/hostname`, which systemd hides from the sensors). `deploy/config/driveby.toml` is the annotated template with the ports
   of D-042, and a test parses it.
 - Why: Spec 13 named the sections but not every key the limits of spec 06 need. One
   `min_free_disk` for both sensors is simpler than two. A connection that streams forever would
@@ -800,8 +801,10 @@ Template:
   never after the client has spoken. TLS is driven by hand with `rustls::ServerConnection`
   (`read_tls`/`process_new_packets`/`write_tls`), which lets the listener keep the handshake's raw
   bytes without an adapter crate (`tokio-rustls`). It uses `ring`'s provider even though rustls
-  0.23.48 deprecated it for lacking post-quantum key exchange: D-023 chose `ring` to keep the static
-  musl builds free of C, and the handshake exists to see what clients send, not to protect
+  0.23.48 deprecated it for lacking post-quantum key exchange: D-023 chose `ring` because it
+  cross-compiles to musl more simply than `aws-lc-rs` (it still compiles some C and assembly, so the
+  static builds need a musl C compiler: CI installs `musl-tools` and sets `CC_<target>=musl-gcc`),
+  and the handshake exists to see what clients send, not to protect
   anything; this is revisited if a rustls release removes it. Each TLS session reserves 32 KiB of
   `buffered_bytes_total` while it lasts. A failed handshake is `close = "tls"` with its class;
   idle or total timeouts during it are `timeout`. The new close reason `replied` marks presets
@@ -811,3 +814,34 @@ Template:
 - Why: Spec 06 §3 left these open. A script with no I/O is easy to test exhaustively. Counting TLS
   state is what keeps P-2 true under a handshake flood: measured 2026-12-18, 320 hanging TLS
   clients peaked at 29 MiB resident (spec 19 §4).
+
+## D-058 — Sensor hardening and the listener unit as built
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `driveby-harden` (R-007) implements spec 17 §3 steps 3–6 as one call made between
+  binding and starting the runtime, refusing to run with more than one thread. Choices beyond the
+  spec: the account switch reads `/etc/passwd` and refuses uid or gid 0; the bounding set is emptied
+  only when `CAP_SETPCAP` allows (otherwise `no_new_privs` makes it moot); `umask 0007`;
+  `RLIMIT_FSIZE` is a fixed 64 GiB backstop with `SIGXFSZ` ignored, since no segment size exists;
+  `RLIMIT_NPROC` is not set (it counts the whole account; seccomp forbids processes and `TasksMax=`
+  bounds threads). Landlock (crate `landlock` 0.4) is best effort up to ABI 6 and grants only
+  create, write, list, and rename under `raw/<sensor>/`, with TCP bind and connect and the scopes
+  denied where the kernel has them; the sensors never read files after starting. Seccomp (crate
+  `seccompiler` 0.5, filters built in Rust from `libc` call numbers, no JSON) kills the process on
+  any call off its list; the list was found by tracing the integration tests with glibc and musl
+  and is kept short (no `ioctl`, `setsockopt`, `sendmsg`, `getdents64`; `sendto` only without a
+  destination, so the kernel itself enforces D-010). `restart_syscall` is on it: a signal during a
+  timed wait needs it, which only tracing revealed. The writer now creates folders `0770` and
+  relies on the setgid `raw/` for the bit and the group, because `RestrictSUIDSGID=yes` refuses a
+  `mkdir` that asks for setgid. The default sensor id comes from `uname`, because `ProcSubset=pid`
+  hides `/proc/sys/kernel/hostname` from the sensors. `deploy/systemd/driveby-listen.service`
+  follows spec 16 §2 with `UMask=0007`, `@sandbox` and `capset` added to the call filter,
+  `SystemCallErrorNumber=EPERM`, `SecureBits=noroot-locked`, `PrivateIPC`, `RemoveIPC`,
+  `KeyringMode=private`, `DevicePolicy=closed`, `TasksMax=64`, `LimitNOFILE=8192`, and
+  `RestartPreventExitStatus=2 4`; it rates 1.5. `cargo xtask units` checks every unit's exposure
+  (at most 2.0) in the gate and CI. CI installs `musl-tools` for ring's C in the static builds and
+  runs the listener's tests against those builds (`DRIVEBY_LISTEN_BIN`).
+- Why: Spec 17 §3 named the steps; building them showed which details matter. Each deviation
+  above was found by running the listener under the real filter or the real unit: the shutdown
+  kill, musl's different calls, and the setgid refusal would each have stopped the sensor in
+  production.

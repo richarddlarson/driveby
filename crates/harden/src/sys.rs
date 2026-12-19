@@ -155,6 +155,19 @@ fn socket_address(storage: &libc::sockaddr_storage) -> Option<SocketAddr> {
     }
 }
 
+/// Ignores `SIGXFSZ`, so a write past `RLIMIT_FSIZE` fails with `EFBIG` (which the writer logs)
+/// instead of killing the process.
+pub fn ignore_file_size_signal() -> io::Result<()> {
+    // SAFETY: `SIG_IGN` is a valid disposition for `SIGXFSZ`; no handler code is installed, so
+    // nothing runs in signal context.
+    let previous = unsafe { libc::signal(libc::SIGXFSZ, libc::SIG_IGN) };
+    if previous == libc::SIG_ERR {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::UdpSocket;

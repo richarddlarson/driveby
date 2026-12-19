@@ -25,7 +25,8 @@ MIT-licensed, at `github.com/richarddlarson/driveby`.
   in the main session (marker `DRIVEBY_CI_AGENT=1`). Merge commits only.
 - **Commit gate** — run `cargo xtask gate` before every commit; commit only if it passes. It runs
   `cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo build --release --locked`,
-  then the report UI's checks when `ui/` changed (`--ui` forces them). After changing `ui/`, run
+  then `cargo xtask units` (systemd exposure), then the report UI's checks when `ui/` changed
+  (`--ui` forces them). After changing `ui/`, run
   `cargo xtask ui` and commit the rebuilt `ui/dist/` (D-022, D-050).
 - **The sensors only record** (D-008): no parsing, enrichment, outbound connections, or serving in
   `driveby-listen`/`-capture`/`-emulate`. Every limit in spec 06 §5 holds; never answer UDP (D-010).

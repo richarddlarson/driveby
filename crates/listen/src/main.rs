@@ -28,6 +28,11 @@ const ABOUT: &str =
 /// Exit codes (spec 06 §7).
 const EXIT_CONFIG: u8 = 2;
 const EXIT_BIND: u8 = 3;
+const EXIT_HARDEN: u8 = 4;
+
+/// Descriptors beyond one per connection: the bound sockets, the runtime's own, the segment file,
+/// and the folder being synced.
+const SPARE_FILES: u64 = 256;
 
 fn main() -> ExitCode {
     let env_config = std::env::var_os(driveby_config::CONFIG_ENV);
@@ -128,5 +133,22 @@ fn start(path: &std::path::Path, check: bool) -> ExitCode {
             return ExitCode::from(EXIT_BIND);
         }
     };
+
+    // Spec 17 §3 steps 3–6: from here on, no capabilities, no new privileges, files only under
+    // raw/<sensor>/, and the seccomp allowlist. Still one thread: the runtime starts after.
+    let plan = driveby_harden::Plan {
+        program: driveby_harden::Program::Listen,
+        data: &settings.sensor_dir,
+        open_files: u64::from(settings.limits.max_connections) + bound.sockets() + SPARE_FILES,
+        account: driveby_harden::SENSOR_ACCOUNT,
+        passwd: std::path::Path::new("/etc/passwd"),
+    };
+    match driveby_harden::harden(&plan) {
+        Ok(report) => eprintln!("{PROGRAM}: hardened: {report}"),
+        Err(e) => {
+            eprintln!("{PROGRAM}: cannot harden the process: {e}");
+            return ExitCode::from(EXIT_HARDEN);
+        }
+    }
     run::run(settings, bound, tls)
 }

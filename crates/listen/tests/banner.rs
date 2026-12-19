@@ -314,7 +314,7 @@ fn banner_mode_without_a_certificate_is_a_configuration_error() {
         ),
     )
     .unwrap();
-    let out = std::process::Command::new(common::BIN)
+    let out = std::process::Command::new(common::bin())
         .arg("--config")
         .arg(&path)
         .output()
@@ -333,7 +333,7 @@ fn banner_mode_without_a_certificate_is_a_configuration_error() {
         .replace("missing.pem", "cert.pem")
         .replace("missing.key", "key.pem");
     std::fs::write(&path, text).unwrap();
-    let out = std::process::Command::new(common::BIN)
+    let out = std::process::Command::new(common::bin())
         .arg("--config")
         .arg(&path)
         .output()

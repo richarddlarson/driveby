@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 driveby-record.workspace = true
+rustix = { workspace = true, features = ["system"] }
 serde.workspace = true
 sha2.workspace = true
 toml.workspace = true

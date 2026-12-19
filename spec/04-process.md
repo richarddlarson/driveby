@@ -146,7 +146,8 @@ cargo fmt --all --check \
   && cargo build --release --locked
 ```
 
-`cargo xtask gate` runs exactly this chain (D-035, D-050), then, when `ui/` differs from
+`cargo xtask gate` runs exactly this chain (D-035, D-050), then the systemd unit check (`cargo xtask
+units`, D-058; skipped where `systemd-analyze` is missing), then, when `ui/` differs from
 `origin/main` (or with `--ui`), the UI's checks: the Node.js version, `npm ci --ignore-scripts`, type
 checking, linting (including the HTML ban of D-049), its unit tests, the license check, and a
 rebuild that must match the committed `ui/dist/` (D-022). `cargo fmt --all` fixes formatting;
