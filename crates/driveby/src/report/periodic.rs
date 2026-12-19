@@ -16,8 +16,8 @@ use driveby_config::Config;
 use driveby_record::Micros;
 use jiff::Timestamp;
 
-use super::manifest::{self, Manifest};
-use super::{DAY, Job, Place, Shared, compact, index, lock_reports, page, write};
+use super::manifest::{self, Entry, Manifest};
+use super::{DAY, Job, Place, Shared, compact, index, lock_reports, page, published, write};
 use crate::period::{self, Period};
 
 /// The most calendar reports one run writes.
@@ -29,22 +29,28 @@ const RUN_AT_MOST: Micros = DAY;
 /// How long a run waits for `driveby report` to finish with the reports folder.
 const LOCK_WAIT: Duration = Duration::from_secs(60);
 
+/// The most published copies one run makes of reports written before publishing was turned on
+/// (or before its settings changed).
+pub const PUBLISH_PER_RUN: usize = 100;
+
 /// What the report step did.
 #[derive(Debug, Default)]
 pub struct Outcome {
     /// Reports written.
     pub written: u64,
+    /// Published copies made of older reports.
+    pub published: u64,
     /// Run reports deleted as too old.
     pub deleted: u64,
     /// Problems.
     pub errors: Vec<String>,
 }
 
-fn at(t: Micros) -> Timestamp {
+pub(crate) fn at(t: Micros) -> Timestamp {
     Timestamp::from_microsecond(i64::try_from(t).unwrap_or(i64::MAX)).unwrap_or(Timestamp::MAX)
 }
 
-fn span(p: Period) -> Option<(Micros, Micros)> {
+pub(crate) fn span(p: Period) -> Option<(Micros, Micros)> {
     Some((period::micros(p.start)?, period::micros(p.end)?))
 }
 
@@ -98,10 +104,106 @@ pub fn update(config: &Config, through: Micros, now: Micros) -> Outcome {
             shared.errors.push(format!("index.html: {e}"));
         }
     }
+    out.published = published::sync(&mut shared, &manifest, PUBLISH_PER_RUN);
     drop(lock);
     out.errors
         .extend(shared.errors.into_iter().map(|e| format!("reports: {e}")));
     out
+}
+
+/// Writes again every report in the reports folder whose period overlaps `[start, end)`, after
+/// `driveby reprocess` (R-018), with its published copy. Reports made on request are left as
+/// they are: `driveby report` makes them again.
+pub fn rewrite(config: &Config, start: Micros, end: Micros, now: Micros) -> Outcome {
+    let mut out = Outcome::default();
+    let lock = match lock_reports(&config.storage.data_dir, LOCK_WAIT * 2) {
+        Ok(lock) => lock,
+        Err(e) => {
+            out.errors.push(format!("reports: {e}"));
+            return out;
+        }
+    };
+    let mut shared = match Shared::new(config, now) {
+        Ok(s) => s,
+        Err(e) => {
+            out.errors.push(format!("reports: {e}"));
+            return out;
+        }
+    };
+    let (mut manifest, problem) = Manifest::load(&shared.dir);
+    shared.errors.extend(problem);
+    let tz = shared.tz().clone();
+    let affected: Vec<Entry> = manifest
+        .reports
+        .iter()
+        .filter(|e| e.kind != "custom" && e.start < end && e.end > start)
+        .cloned()
+        .collect();
+    for entry in &affected {
+        let job = job_for(entry, &manifest, &tz, true);
+        match write(&mut shared, &job) {
+            Ok(Some(w)) => {
+                out.written += 1;
+                if let Some(entry) = w.entry {
+                    manifest.put(entry);
+                }
+            }
+            Ok(None) => {}
+            Err(e) => out.errors.push(format!("reports: {e}")),
+        }
+    }
+    if out.written > 0 {
+        if let Err(e) = manifest.save(&shared.dir) {
+            shared.errors.push(format!("manifest.json: {e}"));
+        }
+        if let Err(e) = index::write(&shared, &manifest) {
+            shared.errors.push(format!("index.html: {e}"));
+        }
+    }
+    out.published = published::sync(&mut shared, &manifest, PUBLISH_PER_RUN);
+    drop(lock);
+    out.errors
+        .extend(shared.errors.into_iter().map(|e| format!("reports: {e}")));
+    out
+}
+
+/// The job that writes `entry`'s report again (into the reports folder only if `local`), as it
+/// was first written: the same period, label, path, comparison, and link to the one before.
+pub(crate) fn job_for<'a>(
+    entry: &'a Entry,
+    manifest: &Manifest,
+    tz: &jiff::tz::TimeZone,
+    local: bool,
+) -> Job<'a> {
+    let length = entry.end.saturating_sub(entry.start);
+    let previous = match entry.kind.as_str() {
+        "calendar" => period::calendar(&entry.unit, at(entry.start.saturating_sub(1)), tz)
+            .ok()
+            .and_then(span),
+        "rolling" if entry.unit == "all" => None,
+        _ => Some((entry.start.saturating_sub(length), entry.start)),
+    };
+    Job {
+        kind: &entry.kind,
+        unit: &entry.unit,
+        start: entry.start,
+        end: entry.end,
+        label: entry.label.clone(),
+        previous,
+        before: (entry.kind == "calendar" || entry.kind == "run")
+            .then(|| {
+                manifest
+                    .before(&entry.kind, &entry.unit, entry.start)
+                    .map(|e| e.path.clone())
+            })
+            .flatten(),
+        place: Place::Reports {
+            path: entry.path.clone(),
+            standalone: false,
+        },
+        skip_empty: false,
+        local,
+    }
 }
 
 /// The run report for the time since the last one.
@@ -144,6 +246,7 @@ fn runs(
             standalone: false,
         },
         skip_empty: true,
+        local: true,
     };
     match write(shared, &job) {
         Ok(Some(w)) => {
@@ -221,6 +324,7 @@ fn calendar(
                 standalone: false,
             },
             skip_empty: false,
+            local: true,
         };
         match write(shared, &job) {
             Ok(Some(w)) => {
@@ -281,6 +385,7 @@ fn rolling(
                 standalone: false,
             },
             skip_empty: false,
+            local: true,
         };
         match write(shared, &job) {
             Ok(Some(w)) => {
@@ -350,7 +455,7 @@ fn prune(shared: &mut Shared, manifest: &mut Manifest, keep: &str, out: &mut Out
 }
 
 /// Whether `name` is a UI file's: `app-` and 12 hex digits, then `.js` or `.css`.
-fn asset_name(name: &str) -> bool {
+pub(crate) fn asset_name(name: &str) -> bool {
     let Some(rest) = name.strip_prefix("app-") else {
         return false;
     };
@@ -363,7 +468,7 @@ fn asset_name(name: &str) -> bool {
 }
 
 /// Removes `file`'s folders up to `root` while they are empty.
-fn remove_empty_folders(root: &Path, file: &Path) {
+pub(crate) fn remove_empty_folders(root: &Path, file: &Path) {
     let mut dir = file.parent();
     while let Some(d) = dir {
         if d == root || !d.starts_with(root) || std::fs::remove_dir(d).is_err() {

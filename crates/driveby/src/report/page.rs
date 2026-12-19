@@ -103,8 +103,13 @@ pub enum Ui<'a> {
     Standalone,
 }
 
-/// The page.
-pub fn page(title: &str, data_json: &str, ui: &Ui<'_>) -> String {
+/// The page; with `noindex`, it asks search engines not to index it (published copies).
+pub fn page(title: &str, data_json: &str, ui: &Ui<'_>, noindex: bool) -> String {
+    let robots = if noindex {
+        "<meta name=\"robots\" content=\"noindex, nofollow\">\n"
+    } else {
+        ""
+    };
     let data = escape_json(data_json);
     let title = escape_html(title);
     let (csp, head, body) = match ui {
@@ -135,7 +140,7 @@ pub fn page(title: &str, data_json: &str, ui: &Ui<'_>) -> String {
         "<!DOCTYPE html>\n<html lang=\"en\" data-mode=\"dark\" data-style=\"dashboard\">\n<head>\n\
          <meta charset=\"utf-8\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">\n\
-         <meta name=\"referrer\" content=\"no-referrer\">\n\
+         <meta name=\"referrer\" content=\"no-referrer\">\n{robots}\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta name=\"color-scheme\" content=\"dark light\">\n\
          <title>{title}</title>\n{head}\n\
@@ -181,6 +186,19 @@ mod tests {
     }
 
     #[test]
+    fn the_viewer_sends_the_same_policy() {
+        // The Caddyfile's header is the linked pages' policy, which a header can also lock out
+        // of frames (spec 12 §8).
+        let caddyfile = include_str!("../../../../deploy/caddy/Caddyfile");
+        let header = format!(
+            "Content-Security-Policy \"{}; frame-ancestors 'none'\"",
+            policy("'self'", "'self'")
+        );
+        assert!(caddyfile.contains(&header), "{header}");
+        assert!(!caddyfile.contains("browse"), "no folder listings");
+    }
+
+    #[test]
     fn pages_allow_only_their_own_files() {
         let assets = Assets::built_in();
         let linked = page(
@@ -190,7 +208,9 @@ mod tests {
                 base: "../assets/",
                 assets: &assets,
             },
+            false,
         );
+        assert!(!linked.contains("noindex"));
         assert!(linked.contains("<title>a &lt;b&gt;</title>"));
         assert!(linked.contains("script-src 'self';"));
         let csp = |page: &str| {
@@ -199,7 +219,8 @@ mod tests {
         };
         assert!(!csp(&linked).contains("unsafe"));
         assert!(linked.contains(&format!("src=\"../assets/{}\"", assets.js_name)));
-        let standalone = page("t", "{}", &Ui::Standalone);
+        let standalone = page("t", "{}", &Ui::Standalone, true);
+        assert!(standalone.contains("<meta name=\"robots\" content=\"noindex, nofollow\">"));
         assert!(standalone.contains("script-src 'sha256-"));
         assert!(!standalone.contains("'self'; style"));
         assert!(!csp(&standalone).contains("unsafe"));

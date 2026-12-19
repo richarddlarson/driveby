@@ -21,6 +21,8 @@
     ssh_client: 'SSH clients',
     port: 'Ports',
     url: 'URLs',
+    lan_host: 'Hosts on the LAN',
+    lan_chatter: 'Discovery on the LAN',
   };
   const lists = $derived(
     Object.entries(data.novelty)

@@ -141,6 +141,47 @@ R-016 (D-074) added the following:
 - A test checks that the outage is shaded and told, and axe-core checks the index in all six
   looks.
 
+R-017 (D-075) added the following:
+- The corpus is built with publishing on, and the browser tests open its published copy with the
+  same safety and section tests. One test checks that it says what it leaves out, shows sources
+  by network, and asks not to be indexed.
+- `published_copies_leave_out_what_they_should` (a command test) runs `driveby run` on a request
+  carrying a password to the sensor's own address. It checks the local report shows everything
+  and the published copy doesn't, then sends it with `driveby publish` (rsync to a local folder),
+  and checks that new settings make every copy again.
+- Unit tests: the redaction (addresses at their boundaries, defanged forms, credentials in five
+  protocols); rsync to a folder; git with a local bare repository (one commit a day, amended,
+  force-pushed); S3 signatures against Amazon's documented examples and HMAC against RFC 4231,
+  and a fake bucket that sees only changed files; the Caddyfile's CSP.
+
+R-018 (D-076) added the following:
+- `reprocessing_uses_new_feeds_and_pruning_keeps_the_summaries` (a command test) runs `driveby
+  run`, installs a country database, and checks that `driveby reprocess` applies it to the
+  summaries and the rolling reports while keeping each summary's novelty.
+  - Then `driveby prune --dry-run` deletes nothing, and with `raw = "1h"` `driveby prune` deletes
+    every raw hour and its empty folders while keeping every summary.
+  - Then `reprocess` keeps the summaries as they are.
+- Unit tests plan the deletions: ready old hours go; the budget takes the oldest across sensors,
+  stops at a sensor's first hour that isn't ready, honors size limits by DriveBy's own data, and
+  never takes the newest day.
+- The command tests and the report corpus set size limits, so the disk of the machine that runs
+  them can't change what they do.
+
+R-019 (D-077) added the following:
+- The corpus has a second sensor inside a LAN: a host scanning 24 ports, one reaching for SMB and
+  RDP, chatter (ARP, mDNS, SSDP) in Ethernet capture frames, an `oui` feed, an outside source, and
+  a host name that is markup. It writes `reports/lan.html`.
+- A browser test checks that the LAN section comes before the timeline. It also checks that the
+  outside source, the raised hosts, the names, the maker, and the chatter are shown, with the
+  markup name as text. axe-core checks the page in all six looks.
+- Unit tests:
+  - address classes, LAN ranges, and Ethernet and ARP headers (cut short too);
+  - the SNAT check;
+  - the internet card;
+  - hosts named by MAC address and raised for scanning and SMB;
+  - the published copy, which leaves the hosts out;
+  - the UI's reading of the section, with a default for older reports.
+
 ## 7. Packaging and deployment checks
 - `systemd-analyze security` on each unit, with a maximum exposure score (spec 16 §2): `cargo xtask
   units`, in the gate (skipped without `systemd-analyze`) and in CI's check job.

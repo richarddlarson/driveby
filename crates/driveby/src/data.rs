@@ -90,8 +90,45 @@ fn numbered(dir: &Path, depth: usize) -> io::Result<Vec<(u32, PathBuf)>> {
     Ok(found)
 }
 
+/// A sensor's hour folders, oldest first: each one's start and its folder names (`YYYY`, `MM`,
+/// `DD`, `HH`).
+pub fn hours(sensor_dir: &Path) -> io::Result<Vec<(Micros, [String; 4])>> {
+    fn walk(
+        dir: &Path,
+        parts: &mut Vec<u32>,
+        out: &mut Vec<(Micros, [String; 4])>,
+    ) -> io::Result<()> {
+        for (n, path) in numbered(dir, parts.len())? {
+            parts.push(n);
+            if let [y, m, d, h] = parts[..] {
+                if let Some((start, _)) = folder_range(parts) {
+                    out.push((
+                        start,
+                        [
+                            format!("{y:04}"),
+                            format!("{m:02}"),
+                            format!("{d:02}"),
+                            format!("{h:02}"),
+                        ],
+                    ));
+                }
+            } else {
+                walk(&path, parts, out)?;
+            }
+            parts.pop();
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    match walk(sensor_dir, &mut Vec::new(), &mut out) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        other => other?,
+    }
+    Ok(out)
+}
+
 /// The segment files directly in an hour folder.
-fn files_in(hour: &Path) -> io::Result<Vec<SegmentFile>> {
+pub fn files_in(hour: &Path) -> io::Result<Vec<SegmentFile>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(hour)? {
         let entry = entry?;

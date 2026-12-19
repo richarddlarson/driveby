@@ -168,12 +168,51 @@ Found while building it:
 - as a container's PID 1, `driveby schedule` would ignore SIGTERM, so the compose file will set
   `init: true`.
 
-**Next:** R-017 (publishing and the viewer).
+At the owner's word, `ci-shipper` merged PR #17 once CI was green, and the owner installed
+`libavif16`, so the local gate runs all three browsers again. Then the owner asked for R-017 to
+R-019, to finish the reporting while away, with a report of the decisions at the end.
+
+**R-017 is done** (D-075, accepted by the owner the same day):
+- `driveby run` writes redacted copies of the run, calendar, and rolling reports to
+  `published/`, without network: the sensor's addresses become `sensor`, sources are cut to their
+  networks, credentials are masked, links defanged, and each edit is shown;
+- `driveby publish` and `driveby-publish.service` send them with rsync over SSH, git (one commit a
+  day), or S3 (DriveBy's own request signing, checked against Amazon's examples);
+- the Caddyfile for the viewer, on port 9443.
+
+Found while building it: the viewer's planned port, 8443, is one the default listener records,
+so the default moved to 9443 and `config check` warns of a clash. Caddy isn't installed here, so
+the Caddyfile is checked only by a test of its policy, and SSH publishing only up to the command
+line (rsync and git were tested against local folders).
+
+**R-018 is done** (D-076, accepted by the owner the same day):
+- `driveby prune [--dry-run]`, run after every `driveby run`, deletes raw hours only once they
+  are sealed and summarized: by `[retention] raw`, and above the hard limit, oldest first down to
+  the soft limit, but never the newest day;
+- the soft limit warns in the run's log and in the local run and rolling reports;
+- `driveby reprocess --from --to` summarizes again with the current feeds and rules, keeping what
+  was new, and rewrites the rollups and the reports over the period.
+
+Found while building it: this machine's disk is 98 % full. The first test run deleted every raw
+hour for the budget, which is why the budget now keeps the newest day, and why the tests set
+size limits.
+
+**R-019 is done** (D-077, accepted by the owner the same day):
+- every context counts sources that can't be real on the internet; behind a router, a report
+  says when the router rewrites source addresses;
+- in LAN context, summaries count internal and external arrivals, the LAN's hosts with their MAC
+  addresses and makers (the `oui` feed), and their discovery chatter;
+- the report's "The LAN" section puts outside traffic first, raises hosts that scan, try logins,
+  reach for SMB or RDP, or send exploits, and lists the chatter as the normal noise it is;
+- new hosts and services appear in "What's new"; published copies leave the hosts out.
+
+**With R-019, the reporting requirements (R-010 to R-019) are all built.**
+
+**Next:** Phase 3 (release), starting with R-020 (fuzzing in CI).
 
 Waiting on the owner:
-- WebKit's browser tests need one system library on the development machine:
-  `sudo apt-get install libavif16`. Until then the local gate runs Chromium and Firefox
-  (`DRIVEBY_E2E_BROWSERS="chromium firefox"`), and CI runs all three.
+- Caddy was never run here (the viewer's Caddyfile is checked only by a test of its policy), and
+  SSH publishing was tested only up to its command line; both want a try on a real host.
 
 Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
 moves there (newest first) and is replaced by the new one.
@@ -310,15 +349,18 @@ moves there (newest first) and is replaced by the new one.
   index; the timers; `driveby run`'s lock.
 
 ### R-017 — Publishing and the viewer
-- **Status:** Planned. Spec 12 §7–8. rsync and git first, then S3; the Caddyfile.
+- **Status:** Done (2026-12-19, D-075, accepted). Spec 12 §7–8. rsync, git, and S3; the
+  redacted copies; `driveby-publish.service`; the Caddyfile (port 9443).
 
 ### R-018 — Retention, the disk budget, and reprocessing
-- **Status:** Planned. Spec 09 §7, §6.
+- **Status:** Done (2026-12-19, D-076, accepted). Spec 09 §7, §6. `driveby prune`, the prune step
+  of `driveby run`, the soft-limit notes, and `driveby reprocess`.
 
 ### R-019 — LAN context
-- **Status:** Planned. Spec 07 §5, 11 §8. The owner: "the reporting portion of the app would know
+- **Status:** Done (2026-12-19, D-077, accepted). Spec 07 §5, 11 §8. The owner: "the reporting portion of the app would know
   that this is inside a LAN and would then be able to further characterize traffic with that context
-  in mind."
+  in mind." Address classes, the SNAT check, the LAN's hosts, makers, chatter, lateral movement,
+  and outside-in first.
 
 ## Phase 3: Release
 

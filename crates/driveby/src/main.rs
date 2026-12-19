@@ -13,11 +13,14 @@ mod egress;
 mod feeds;
 mod firewall;
 mod init;
+mod lan;
 mod novelty;
 mod period;
 mod pipeline;
+mod publish;
 mod rawdir;
 mod report;
+mod retention;
 mod rules;
 mod schedule;
 mod seal;
@@ -72,7 +75,7 @@ enum Command {
     Seal,
     /// Build a report now
     Report(ReportArgs),
-    /// Run the publish step now
+    /// Send the published copies to the [publish] target now
     Publish,
     /// Apply retention and the disk budget
     Prune {
@@ -200,23 +203,6 @@ impl PeriodArgs {
     }
 }
 
-impl Command {
-    /// The roadmap item that builds this command (spec 14).
-    fn roadmap_item(&self) -> &'static str {
-        match self {
-            Self::Init { .. } | Self::Config(_) | Self::Status { .. } | Self::Dump(_) => "R-010",
-            Self::Seal | Self::Run { .. } => "R-011",
-            Self::Feeds(_) => "R-013",
-            Self::Rules(_) => "R-014",
-            Self::Report(_) => "R-015",
-            Self::Schedule => "R-016",
-            Self::Publish => "R-017",
-            Self::Prune { .. } | Self::Reprocess { .. } => "R-018",
-            Self::Firewall(_) => "R-009",
-        }
-    }
-}
-
 fn command() -> clap::Command {
     Cli::command().version(
         driveby_config::version_line("driveby")
@@ -259,14 +245,14 @@ fn main() -> ExitCode {
         Err(code) => code,
     };
     match &cli.command {
-        Command::Init { yes } => return init::run(&config_path(&cli), *yes),
+        Command::Init { yes } => init::run(&config_path(&cli), *yes),
         Command::Config(ConfigCommand::Check) => {
-            return with_config(&|l| configure::check(l, &config_path(&cli)));
+            with_config(&|l| configure::check(l, &config_path(&cli)))
         }
         Command::Config(ConfigCommand::Show) => {
-            return with_config(&|l| configure::show(l, &config_path(&cli)));
+            with_config(&|l| configure::show(l, &config_path(&cli)))
         }
-        Command::Status { json } => return with_config(&|l| status::run(&l.config, *json)),
+        Command::Status { json } => with_config(&|l| status::run(&l.config, *json)),
         Command::Dump(args) => {
             let options = dump::Options {
                 request: args.period.request(),
@@ -274,7 +260,7 @@ fn main() -> ExitCode {
                 decode: args.decode,
                 filter: args.filter.as_deref(),
             };
-            return with_config(&|l| dump::run(&l.config, &options));
+            with_config(&|l| dump::run(&l.config, &options))
         }
         Command::Report(args) => {
             let options = report::Options {
@@ -282,38 +268,33 @@ fn main() -> ExitCode {
                 standalone: args.standalone,
                 out: args.out.as_deref(),
             };
-            return with_config(&|l| report::run(&l.config, &options));
+            with_config(&|l| report::run(&l.config, &options))
         }
-        Command::Seal => return with_config(&|l| pipeline::run(&l.config, true, false)),
-        Command::Schedule => return with_config(&|l| schedule::run(&l.config)),
+        Command::Seal => with_config(&|l| pipeline::run(&l.config, true, false)),
+        Command::Prune { dry_run } => with_config(&|l| retention::run_command(&l.config, *dry_run)),
+        Command::Reprocess { from, to } => {
+            with_config(&|l| pipeline::reprocess_command(&l.config, from, to))
+        }
+        Command::Publish => with_config(&|l| publish::run_command(&l.config)),
+        Command::Schedule => with_config(&|l| schedule::run(&l.config)),
         Command::Run { quiet_if_locked } => {
-            return with_config(&|l| pipeline::run(&l.config, false, *quiet_if_locked));
+            with_config(&|l| pipeline::run(&l.config, false, *quiet_if_locked))
         }
         Command::Feeds(FeedsCommand::Update { names }) => {
-            return with_config(&|l| feeds::run_update(&l.config, names));
+            with_config(&|l| feeds::run_update(&l.config, names))
         }
-        Command::Feeds(FeedsCommand::List) => return with_config(&|l| feeds::run_list(&l.config)),
-        Command::Rules(RulesCommand::List) => {
-            return with_config(&|l| rules::command::run_list(&l.config));
-        }
-        Command::Rules(RulesCommand::Test { file }) => return rules::command::run_test(file),
+        Command::Feeds(FeedsCommand::List) => with_config(&|l| feeds::run_list(&l.config)),
+        Command::Rules(RulesCommand::List) => with_config(&|l| rules::command::run_list(&l.config)),
+        Command::Rules(RulesCommand::Test { file }) => rules::command::run_test(file),
         Command::Rules(RulesCommand::Coverage) => {
-            return with_config(&|l| rules::command::run_coverage(&l.config));
+            with_config(&|l| rules::command::run_coverage(&l.config))
         }
-        Command::Firewall(firewall) => {
-            return match firewall {
-                FirewallCommand::Apply => with_config(&|l| firewall::apply(&l.config)),
-                FirewallCommand::Remove => firewall::remove(),
-                FirewallCommand::Show => firewall::show(),
-            };
-        }
-        _ => {}
+        Command::Firewall(firewall) => match firewall {
+            FirewallCommand::Apply => with_config(&|l| firewall::apply(&l.config)),
+            FirewallCommand::Remove => firewall::remove(),
+            FirewallCommand::Show => firewall::show(),
+        },
     }
-    eprintln!(
-        "driveby: this command is not built yet (roadmap {})",
-        cli.command.roadmap_item()
-    );
-    ExitCode::FAILURE
 }
 
 #[cfg(test)]

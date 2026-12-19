@@ -76,8 +76,18 @@ fn listed(manifest: &Manifest) -> Vec<&Entry> {
     out
 }
 
-/// Writes the index for `manifest`.
+/// Writes the index for `manifest` in the reports folder.
 pub fn write(shared: &Shared, manifest: &Manifest) -> io::Result<()> {
+    write_in(shared, manifest, &shared.dir, false)
+}
+
+/// Writes the index for `manifest` in `dir`; with `noindex`, for the published copy.
+pub fn write_in(
+    shared: &Shared,
+    manifest: &Manifest,
+    dir: &std::path::Path,
+    noindex: bool,
+) -> io::Result<()> {
     let sensor = shared.sensor_names();
     let data = IndexData {
         schema: SCHEMA,
@@ -104,7 +114,7 @@ pub fn write(shared: &Shared, manifest: &Manifest) -> io::Result<()> {
     };
     let json = serde_json::to_string(&data).map_err(io::Error::other)?;
     let assets = page::Assets::built_in();
-    write_assets(&shared.dir.join("assets"), &assets)?;
+    write_assets(&dir.join("assets"), &assets)?;
     let html = page::page(
         &data.title,
         &json,
@@ -112,6 +122,7 @@ pub fn write(shared: &Shared, manifest: &Manifest) -> io::Result<()> {
             base: "assets/",
             assets: &assets,
         },
+        noindex,
     );
-    write_file(&shared.dir.join("index.html"), html.as_bytes())
+    write_file(&dir.join("index.html"), html.as_bytes())
 }

@@ -25,6 +25,7 @@ spec 09 §1 with their owners and modes, and these units:
 | `driveby-capture.service` | `driveby-sensor` | `AmbientCapabilities=CAP_NET_RAW` (dropped after the socket opens), `RestrictAddressFamilies=AF_PACKET AF_UNIX` |
 | `driveby-firewall.service` | `driveby` | Only with `all-ports-and-capture`: `Type=oneshot`, `AmbientCapabilities=CAP_NET_ADMIN` (for `nft`), `RestrictAddressFamilies=AF_NETLINK AF_UNIX`, `IPAddressDeny=any`; after `nftables.service` and `PartOf=` it (spec 07 §3) |
 | `driveby-run.service` + `.timer` | `driveby` | `Type=oneshot`; `IPAddressDeny=any` unless lookups or network publishing are configured (spec 10 §5) |
+| `driveby-publish.service` + `.timer` | `driveby` | `Type=oneshot`; network allowed (`AF_INET AF_INET6 AF_UNIX`) to send the published copies (spec 12 §7); every 5 minutes, 3 minutes after the run; enabled only when `[publish] target` is set (D-075) |
 | `driveby-feeds.service` + `.timer` | `driveby` | network allowed (`AF_INET AF_INET6 AF_UNIX`); writes only `feeds/` and `state/`; `MemoryMax=512M`; daily at a per-machine random time (D-071) |
 
 Every unit also sets: `NoNewPrivileges=yes`, `ProtectSystem=strict` with `ReadWritePaths=` only its
@@ -44,9 +45,23 @@ in the gate and CI (spec 18 §7). The units live in `deploy/systemd/`: `driveby-
 AF_PACKET` only, and no `ProcSubset=pid`, because the capture reads `ip_local_port_range` from
 `/proc/sys` at start); `driveby-firewall.service` (R-009, exposure 1.1; spec 07 §3), for
 all-ports mode only; `driveby-feeds.service` with its timer (R-013, exposure 1.1; D-071); and
-`driveby-run.service` with its timer (R-016, exposure 0.2; D-074). The run unit has no network
+`driveby-run.service` with its timer (R-016, exposure 0.2; D-074); and `driveby-publish.service`
+with its timer (R-017, exposure 1.1; D-075), which may write the whole data folder because its copy
+of the published folder is made of hard links, which need one mount. The run unit has no network
 (`PrivateNetwork=yes`) until lookups or publishing need it. It writes only `/var/lib/driveby`, and
 its timer fires at `*:00/5:20` whatever the segment length.
+
+**The viewer** (spec 12 §8, D-075): Caddy runs as its own user and reads the reports folder
+through ACLs, and nothing else of DriveBy's:
+
+```sh
+setfacl -m u:caddy:x /var/lib/driveby
+setfacl -R -m u:caddy:rX -m d:u:caddy:rX /var/lib/driveby/reports
+```
+
+The default ACL makes new reports readable too; DriveBy's own modes (`0640`, folders `0750`) stay
+as they are. The password hash and the site name go in Caddy's environment (`systemctl edit
+caddy`), as the Caddyfile's comments say.
 
 Raspberry Pi: the same `.deb` (arm64) on 64-bit Raspberry Pi OS. `driveby init` lowers the default
 limits on machines with less than 2 GiB of memory (spec 19 §2).

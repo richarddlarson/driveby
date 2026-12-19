@@ -29,7 +29,7 @@ driveby report [PERIOD]           Build a report now. PERIOD is --last <duration
                                   | --period <unit> --at <time> (default --last 24h). Options:
                                   --standalone, --out <path>. Writes custom/<from>_<to>.html and
                                   prints its path; exit 1 if nothing is summarized yet (D-073).
-driveby publish                   Run the publish step now.
+driveby publish                   Send the published copies to the [publish] target (spec 12 §7).
 driveby prune [--dry-run]         Apply retention and the disk budget (spec 09 §7).
 driveby reprocess --from --to     Rebuild summaries and reports for a period with current feeds and rules.
 
@@ -105,6 +105,28 @@ age, size, entries, license. Both warn about unknown names in `[feeds] disabled`
 - **Configuration:** `[reports] calendar`, `rolling`, and `keep_runs` are checked when the
   configuration is read.
 
+**As built (R-017, D-075).**
+- **`driveby run`** also writes the published copies when `[publish] target` is set (spec 12 §7),
+  without any network.
+- **`driveby publish`** sends them: `driveby publish: rsync: 12 files sent`, `git: committed and
+  pushed to main`, or `s3: 3 files uploaded, 1 deleted`. It exits 2 when publishing is off, 3 when
+  another publish holds `state/publish.lock`, and 1 when sending failed. `driveby status` shows the
+  last publish.
+- **`driveby schedule`** publishes after each run when a target is set.
+- **`driveby config check`** checks the publishing key files (there, readable only by their
+  owner, `driveby`'s), and warns when the listener records the viewer's port.
+
+**As built (R-018, D-076).**
+- **`driveby run`** prunes after writing its reports (spec 09 §7). Its line adds `N raw hours
+  pruned (size)`, and the soft limit prints as `driveby run: warning: …` without failing the run.
+- **`driveby prune [--dry-run]`** takes the run lock (exit 3 if held). It lists each hour deleted
+  (or that would be): sensor, local start, size, and why. Then `driveby prune: deleted 12 raw
+  hours (3.4 GiB): 4 older than retention.raw, 8 for the disk budget`.
+- **`driveby reprocess --from TIME --to TIME`** takes the run lock (exit 3), and exits 2 for times
+  it can't read or `--from` not before `--to`. It prints `driveby reprocess: N segments
+  summarized again (M kept as they were: their raw data was pruned), R rollups, W reports`.
+- `driveby status` adds `pruned N raw hours` to the last run's line.
+
 **Output.** Everything printed to a terminal passes through one sanitizer that escapes control
 characters, bidirectional overrides, and invalid UTF-8 (D-039). `--json` outputs are JSON with the
 same escaping. Exit codes: 0 success; 1 failure; 2 configuration error; 3 another run holds the lock
@@ -129,10 +151,11 @@ exclude_sources = []                 # addresses or ranges never captured (e.g. 
 
 [network]
 context = "internet"                 # internet | forwarded | lan (D-011)
-# lan_ranges = ["10.0.0.0/8", "192.168.0.0/16", "fd00::/8"]
+# lan_ranges = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7",
+#               "fe80::/10"]                    # the default (R-019)
 # [[network.host]]
 # name = "printer"
-# mac = "00:11:22:33:44:55"
+# mac = "00:11:22:33:44:55"           # or address = "192.168.1.20"
 
 [storage]
 data_dir = "/var/lib/driveby"
@@ -143,7 +166,6 @@ min_free_disk = "1GiB"               # or a percentage; below it, sensors drop p
 raw = "forever"
 soft_limit = "80%"
 hard_limit = "90%"
-run_reports = "14d"
 
 [listen]
 addresses = ["0.0.0.0", "::"]
@@ -193,6 +215,7 @@ calendar = ["1h", "day", "week", "month", "year"]
 rolling = ["1h", "24h", "7d", "30d", "all"]
 max_data = "2MB"
 keep_runs = "7d"                     # run reports older than this are deleted (D-074)
+viewer_port = 9443                   # the viewer's port (spec 12 §8); 0: no viewer
 
 [feeds]
 disabled = []                        # feed names from `driveby feeds list`
@@ -219,9 +242,16 @@ top_sources_per_day = 500
 [publish]
 target = "none"                      # none | rsync | git | s3 (spec 12 §7)
 redact_sensor = true
+sensor_addresses = []                # the sensor's public address, if it sits behind NAT
+sensor_names = []                    # host names that lead to it
 source_addresses = "truncate"        # full | truncate (/24, /48) | hide, in published reports
 credentials = "hide"                 # show | hide, in published reports
 payloads = "show"                    # show (defanged) | hide, in published reports
+noindex = true                       # published pages ask search engines not to index them
+# [publish.rsync]: destination (user@host:path or a local path), key_file, known_hosts
+# [publish.git]:   remote, branch ("main"), key_file, known_hosts
+# [publish.s3]:    endpoint (https://…), bucket, region ("us-east-1"; "auto" for R2), prefix,
+#                  path_style (false), key_file (the access key id, then the secret)
 ```
 
 Sizes are text (`"512"`, `"64KiB"`, `"2MB"`: `KiB`, `MiB`, `GiB`, `TiB` are powers of 1024; `KB`,
@@ -241,7 +271,8 @@ absolute data folder without `.` or `..`; `hard_limit` above `soft_limit`; `snap
 valid interface names; at most 64 `exclude_ports` and 64 `exclude_sources` (each is a few
 instructions of the capture's kernel filter, D-059); a resolver that is `system` or an address, and a
 public resolver's address when `ptr` is on (D-063); a warning for
-`all-ports-and-capture` in `forwarded` context. Checked where they are used, later: the viewer's
-port not recorded (R-017); key files existing with mode `0600` or `0640` and the right owner, and
+`all-ports-and-capture` in `forwarded` context; the viewer's port not recorded (R-017); publishing
+destinations that rsync or git could take for an option or another transport, and key paths that
+aren't plain (R-017, D-075). Checked where they are used, later: key files existing with mode `0600` or `0640` and the right owner, and
 the time zone known (R-010, R-016); the TLS key readable only by `driveby-sensor` (the listener, at
 start).

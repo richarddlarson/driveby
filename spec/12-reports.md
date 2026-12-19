@@ -67,7 +67,10 @@ Sections, in order; each can be collapsed, and each summary links to the detail 
     URLhaus or ThreatFox status if that key is set.
 11. **What's new.** Everything seen for the first time on this sensor, and bursts (spec 11 §7).
 12. **LAN** (LAN context only): internal hosts, lateral-movement findings, discovery chatter,
-    outside-in traffic (spec 11 §8).
+    outside-in traffic (spec 11 §8). As built (R-019, D-077): it comes right after the overview
+    in LAN context. In the other contexts a "Network" section near the end shows sources that
+    can't be real on the internet, and in `forwarded` a note at the top tells when the router
+    rewrites sources.
 13. **Request viewer.** Any record can be opened: decoded fields, headers, and the raw bytes as an
     escaped text view and a hex view, never rendered.
 14. **Health.** Sensor uptime and gaps, drops by reason, kernel capture drops, parse errors, feed
@@ -176,11 +179,37 @@ reports show everything. Published reports carry a
 `<meta name="robots" content="noindex">` unless the owner turns it off. Publishing never runs the
 sensors' data through any outside service.
 
+**The disk (R-018, D-076).** Above `[retention] soft_limit`, the local run and rolling reports
+carry a note saying so; calendar reports and published copies don't.
+
+**As built (R-017, D-075).**
+- `driveby run` writes the published copies, without any network, to `<data_dir>/published/`:
+  every run, calendar, and rolling report at its own path, with its own manifest and index.
+  Custom reports stay local. A copy is built from the summary with the redaction, never by
+  editing the local page. When the redaction settings change, every copy is made again.
+- What a copy leaves out: the sensor's addresses (those connections arrived at, the listener's,
+  and `sensor_addresses`) and `sensor_names` become `sensor` everywhere; truncated sources merge
+  by network; hidden credentials drop the user name, password, and credential tables and are
+  masked in payloads (`Authorization`, `PASS`, IMAP `LOGIN`, `AUTH PLAIN`, passwords in URLs);
+  URLs in payloads are defanged. Each sample lists its edits, and the viewer shows them.
+- `driveby publish` (and `driveby-publish.service`, every 5 minutes) sends that folder. It is
+  first copied as hard links under the reports lock. Then rsync runs over SSH with a key and
+  `known_hosts` file of its own (or to a local path); git commits in `state/publish/git/`, one
+  commit a day, and pushes with `--force`; S3 uploads changed files with requests signed by
+  DriveBy's own Signature Version 4 code, and deletes the keys it put there that are gone.
+
 ## 8. The viewer (D-043)
 DriveBy ships `deploy/caddy/Caddyfile`, a configuration for Caddy (installed by the owner) that
-serves the reports folder read-only on its own port (default 8443) with automatic HTTPS (or a
+serves the reports folder read-only on its own port (default 9443) with automatic HTTPS (or a
 self-signed certificate on a LAN), HTTP basic authentication (a password hash created by `caddy
 hash-password`), the CSP of §6 as a header, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 no-referrer`, `frame-ancestors 'none'`, no directory listings, and no other routes. The viewer's port
 should not be one the listener records, and `driveby config check` warns if it is. Running Caddy
 under its own user with read-only access to `reports/` is described in spec 16 §2.
+
+**As built (R-017, D-075).** The default port is **9443**, because the default listener records
+8443; `[reports] viewer_port` names it for `config check`. The Caddyfile takes the password hash,
+user, site name, and port from Caddy's environment (`DRIVEBY_VIEWER_*`); without the hash Caddy
+refuses to start. It uses `tls internal` until given a public name, allows only GET and HEAD,
+hides dotfiles, and turns off Caddy's admin API. A test checks that its CSP header is the
+reports' policy plus `frame-ancestors 'none'`.

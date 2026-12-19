@@ -85,6 +85,49 @@ export interface Source {
   lists: string[];
 }
 
+/** A host inside the LAN (LAN context, R-019). */
+export interface LanHost {
+  address: string;
+  name: string | null;
+  macs: string[];
+  vendor: string | null;
+  /** Arrivals at the sensor. */
+  count: number;
+  /** Broadcast and multicast frames. */
+  chatter: number;
+  ports: number;
+  /** What it did that suggests lateral movement. */
+  flags: string[];
+}
+
+/** One host's discovery traffic of one kind. */
+export interface Chatter {
+  address: string;
+  name: string | null;
+  service: string;
+  count: number;
+  first: number;
+  last: number;
+}
+
+/** Where the sensor sits, and what that makes of the sources (spec 07 §5, R-019). */
+export interface Network {
+  context: 'internet' | 'forwarded' | 'lan';
+  /** Arrivals from addresses that can't be a real source on the internet, by class. */
+  classes: [string, number][];
+  /** Behind a router: nearly all arrivals from one private address. */
+  snat: { address: string; share: number; count: number } | null;
+  lan: {
+    internal: number;
+    external: number;
+    outside: Source[];
+    hosts: LanHost[];
+    chatter: Chatter[];
+    vendors: boolean;
+    left_out: boolean;
+  } | null;
+}
+
 export interface Sample {
   keys: string[];
   time: number;
@@ -103,6 +146,8 @@ export interface Sample {
   payload_key: string | null;
   /** What the parsers found: shown field by field, as text. */
   decoded: Record<string, unknown>;
+  /** What a published copy changed: `sensor`, `credentials`, `links`, `payload` (D-075). */
+  edited: string[];
 }
 
 export interface Rule {
@@ -171,6 +216,7 @@ export interface ReportData {
   feeds: Feed[];
   rules_version: string | null;
   notes: string[];
+  network: Network;
 }
 
 export type DataResult = { ok: true; data: ReportData } | { ok: false; error: string };
@@ -498,6 +544,7 @@ function sample(value: unknown): Sample {
     cut: bool(s.cut),
     payload_key: optStr(s.payload_key),
     decoded: isRecord(s.decoded) ? s.decoded : {},
+    edited: strs(s.edited),
   };
 }
 
@@ -550,6 +597,55 @@ function previous(value: unknown): Previous | null {
   };
 }
 
+function network(value: unknown): Network {
+  if (value === undefined || value === null) {
+    return { context: 'internet', classes: [], snat: null, lan: null };
+  }
+  const n = rec(value);
+  const context = n.context === 'forwarded' || n.context === 'lan' ? n.context : 'internet';
+  const snat = n.snat === undefined || n.snat === null ? null : rec(n.snat);
+  const lan = n.lan === undefined || n.lan === null ? null : rec(n.lan);
+  return {
+    context,
+    classes: each(n.classes, (c) => {
+      if (!Array.isArray(c)) throw new Shape();
+      return [str(c[0]), num(c[1])] as [string, number];
+    }),
+    snat: snat && { address: str(snat.address), share: num(snat.share), count: num(snat.count) },
+    lan: lan && {
+      internal: num(lan.internal),
+      external: num(lan.external),
+      outside: each(lan.outside, source),
+      hosts: each(lan.hosts, (value) => {
+        const h = rec(value);
+        return {
+          address: str(h.address),
+          name: optStr(h.name),
+          macs: strs(h.macs),
+          vendor: optStr(h.vendor),
+          count: num(h.count),
+          chatter: num(h.chatter),
+          ports: num(h.ports),
+          flags: strs(h.flags),
+        };
+      }),
+      chatter: each(lan.chatter, (value) => {
+        const c = rec(value);
+        return {
+          address: str(c.address),
+          name: optStr(c.name),
+          service: str(c.service),
+          count: num(c.count),
+          first: num(c.first),
+          last: num(c.last),
+        };
+      }),
+      vendors: lan.vendors === true,
+      left_out: lan.left_out === true,
+    },
+  };
+}
+
 /** Check that a parsed value has the shape of {@link ReportData}. */
 export function parseReportData(value: unknown): DataResult {
   if (!isRecord(value)) {
@@ -586,6 +682,7 @@ export function parseReportData(value: unknown): DataResult {
       feeds: each(value.feeds, feed),
       rules_version: optStr(value.rules_version),
       notes: strs(value.notes),
+      network: network(value.network),
     };
     return { ok: true, data };
   } catch (e) {

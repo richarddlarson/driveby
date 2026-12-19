@@ -18,6 +18,7 @@ Everything lives under `[storage] data_dir` (default `/var/lib/driveby`):
 ├── feeds/<feed>/<version>/            # downloaded datasets (spec 10 §2)
 ├── rules/                             # the owner's local rules (spec 11 §6)
 ├── cache/                             # lookup caches (spec 10 §4)
+├── published/                         # redacted copies of the reports, sent by `driveby publish` (R-017)
 └── reports/                           # default report output (spec 12 §4)
 ```
 
@@ -201,12 +202,22 @@ hour rollups and longer `bursts`; the format stayed 1. **R-015 (D-073)** added t
 dimension (category, country, network, port, protocol, and source type together, for the report's
 filters), each source row's counts by category, and the dimensions `crawler_verified` and
 `crawler_unverified`; the format stayed 1. **R-016 (D-074)** added the `sensor` series: minutes
-with a `stats` event, by source (`listen`, `capture`), from which reports find outages. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
+with a `stats` event, by source (`listen`, `capture`), from which reports find outages. **R-019
+(D-077)** added `address_class` (sources that can't be real on the internet) in every context, and
+in LAN context `scope`, `lan_host`, `lan_mac` (MAC, address, and registered maker), and
+`lan_chatter` (host and discovery protocol); the format stayed 1. Feeds live in `feeds/<feed>/<UTC time>/` (`data`, uncompressed, and `meta.json`),
 the newest two kept.
 
 **Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period
 from raw data with the current feeds and rules (for example after adding a key for a better geo
 database), and regenerates the affected reports. Where raw data was pruned, the old summaries stay.
+As built (R-018, D-076):
+- Only segments that already have a summary are summarized again; the run does the others.
+- Each new summary keeps the old one's novelty, so nothing becomes "new" for having been read
+  twice.
+- Rollups are rebuilt by the run's rule (older than their inputs).
+- Every run, calendar, and rolling report overlapping the period is written again, with its
+  published copy.
 
 ## 7. Retention and the disk budget (D-015)
 - `[retention] raw = "forever"` (default) or a duration such as `"400d"`.
@@ -217,10 +228,24 @@ database), and regenerates the affected reports. Where raw data was pruned, the 
 - `[retention] hard_limit` (default `90%`): above it, `driveby prune` deletes the oldest sealed raw
   hours until usage is below the soft limit. Summaries and rollups are never pruned automatically
   (they are small: about 1 % of raw).
-- `[retention] run_reports = "14d"`: run reports (spec 12 §2) older than this are deleted; they can
-  be regenerated from summaries. Calendar, rolling, and custom reports are kept.
+- Run reports (spec 12 §2) older than `[reports] keep_runs` (default `7d`, D-074) are deleted; they
+  can be regenerated from summaries. Calendar, rolling, and custom reports are kept. (An earlier
+  `[retention] run_reports` setting was dropped for it, D-075.)
 - The sensors' own `min_free_disk` guard (spec 06 §5) is the last line: it keeps them recording
   metadata even if pruning falls behind.
+
+**As built (R-018, D-076).**
+- An hour folder is pruned only when it is *ready*: over, every file sealed, every segment
+  summarized. Deleting goes through folder descriptors (D-062), removes only segment names, and
+  then the folders left empty.
+- `raw` deletes ready hours that ended longer ago.
+- Above `hard_limit`, the oldest ready hours go across the sensors until below `soft_limit`. A
+  sensor stops giving hours at its first one that isn't ready, and **the newest day of raw data
+  is never deleted for the budget**. A size limit walks the data folder only when a limit is a
+  size.
+- `driveby run` prunes after writing its reports. `driveby prune [--dry-run]` does the same on
+  request.
+- The soft limit warns in `status`, in the run's log, and in the local run and rolling reports.
 
 ## 8. Reading data by hand
 Everything is readable with standard tools:

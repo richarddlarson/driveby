@@ -170,6 +170,8 @@ pub struct Tables {
     kev: HashSet<String>,
     nuclei: HashMap<String, Vec<nuclei::Entry>>,
     agents: Agents,
+    /// MAC prefixes (24 bits) and their organizations (R-019).
+    oui: HashMap<u32, String>,
 }
 
 /// Whether a feed's file could be read, and how many entries it had.
@@ -285,9 +287,12 @@ impl Tables {
             Format::Uap => self.agents.uap = Some(Uap::new(&data)?.0),
             Format::CrawlerAgents => self.agents.crawlers = Some(Crawlers::new(&data)?.0),
             Format::AiRobots => self.agents.ai = Some(AiAgents::new(&data)?.0),
-            // Checked, but nothing reads it yet: LAN context reads MAC addresses (later).
             Format::Oui => {
-                check(f.format, &data)?;
+                self.oui = feed::oui(&data)
+                    .map_err(|e| e.to_string())?
+                    .0
+                    .into_iter()
+                    .collect();
             }
             format => {
                 let nets = nets(format, &data)?;
@@ -388,6 +393,14 @@ impl Tables {
     /// The family a user agent claims.
     pub fn agent_family(&self, agent: &str) -> Option<Family> {
         self.agents.family(agent)
+    }
+
+    /// The organization a MAC address's prefix is registered to (LAN context, R-019).
+    pub fn vendor(&self, mac: [u8; 6]) -> Option<&str> {
+        let [a, b, c, ..] = mac;
+        self.oui
+            .get(&u32::from_be_bytes([0, a, b, c]))
+            .map(String::as_str)
     }
 
     /// p0f's guess for a SYN.

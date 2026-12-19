@@ -69,6 +69,12 @@ pub struct LastRun {
     /// Run reports deleted as older than `[reports] keep_runs`.
     #[serde(default)]
     pub reports_deleted: u64,
+    /// Raw data deleted by retention and the disk budget (R-018).
+    #[serde(default)]
+    pub pruned: crate::retention::Pruned,
+    /// What the owner should know that isn't a failure, such as the soft limit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Where a run works.
@@ -86,6 +92,8 @@ pub struct Context {
     tables: std::cell::OnceCell<Option<Arc<Tables>>>,
     /// The rules, loaded when the first summary needs them.
     rules: std::cell::OnceCell<Arc<Pack>>,
+    /// LAN context (R-019).
+    lan: Option<Arc<crate::lan::Lan>>,
 }
 
 impl Context {
@@ -114,6 +122,7 @@ impl Context {
             feeds: config.feeds.clone(),
             tables: std::cell::OnceCell::new(),
             rules: std::cell::OnceCell::new(),
+            lan: crate::lan::Lan::from_config(&config.network).map(Arc::new),
         })
     }
 
@@ -452,12 +461,14 @@ fn read_into(
 }
 
 /// Summarizes one segment from its files and the next segment's (connections that began in it
-/// and ended later).
+/// and ended later). `keep` is the novelty of the summary it replaces, when reprocessing: what
+/// was new then stays new, and nothing is new for having been read again.
 fn summarize(
     ctx: &Context,
     sensor: &SensorId,
     segment: Segment,
     files: &[SegmentFile],
+    keep: Option<BTreeMap<String, Vec<String>>>,
     run: &mut LastRun,
 ) -> io::Result<()> {
     let length = segment.length().micros();
@@ -469,7 +480,9 @@ fn summarize(
         segment.end(),
     );
     meta.length = Some(segment.length().label().to_owned());
-    let mut builder = Builder::new(meta, MINUTE).with_rules(ctx.rules(run));
+    let mut builder = Builder::new(meta, MINUTE)
+        .with_rules(ctx.rules(run))
+        .with_lan(ctx.lan.clone());
     if let Some(tables) = ctx.tables(run) {
         builder = builder.with_tables(tables);
     }
@@ -503,6 +516,9 @@ fn summarize(
     if let Err(e) = novelty::mark(&ctx.data_dir, sensor.as_str(), &mut summary) {
         run.errors
             .push(format!("{}: first-seen sets: {e}", sensor.as_str()));
+    }
+    if let Some(keep) = keep {
+        summary.novelty = keep;
     }
     summary::write(
         &summary_path(&ctx.data_dir, sensor.as_str(), segment),
@@ -566,7 +582,7 @@ fn sensor_steps(
             waiting.get_or_insert(segment.start());
             continue;
         }
-        match summarize(ctx, sensor, *segment, &files, run) {
+        match summarize(ctx, sensor, *segment, &files, None, run) {
             Ok(()) => run.summarized += 1,
             Err(e) => {
                 waiting.get_or_insert(segment.start());
@@ -853,6 +869,167 @@ pub fn steps(ctx: &Context, seal_only: bool) -> LastRun {
     run
 }
 
+/// The start of a summary named by [`summary_path`], from its name.
+fn summary_start(path: &Path) -> Option<Micros> {
+    let name = path.file_name()?.to_str()?;
+    let digits = |r: std::ops::Range<usize>| name.get(r)?.parse::<u32>().ok();
+    if name.get(8..9) != Some("T") || name.get(13..14) != Some("Z") {
+        return None;
+    }
+    UtcMinute {
+        year: digits(0..4)?,
+        month: digits(4..6)?,
+        day: digits(6..8)?,
+        hour: digits(9..11)?,
+        minute: digits(11..13)?,
+    }
+    .to_micros()
+}
+
+/// What `driveby reprocess` did besides what a run counts.
+#[derive(Debug, Default)]
+pub struct Reprocessed {
+    /// Summaries in the period kept as they were, their raw data pruned.
+    pub kept: u64,
+}
+
+/// Summarizes again every segment in `[start, end)` that has a summary and still has its raw
+/// data, with the current feeds and rules, then rebuilds the rollups over it (spec 09 §6).
+pub fn reprocess(ctx: &Context, start: Micros, end: Micros) -> (LastRun, Reprocessed) {
+    let mut run = LastRun {
+        started: ctx.now,
+        ..LastRun::default()
+    };
+    let mut done = Reprocessed::default();
+    let sensors = match data::sensors(&ctx.data_dir) {
+        Ok(sensors) => sensors,
+        Err(e) => {
+            run.errors.push(e.to_string());
+            return (run, done);
+        }
+    };
+    for (sensor, dir) in sensors {
+        let id = sensor.as_str();
+        // An hour more for the segment after the last: connections that began in it.
+        let files = match data::between(&dir, start, end.saturating_add(HOUR)) {
+            Ok(files) => files,
+            Err(e) => {
+                run.errors.push(format!("{id}: {e}"));
+                continue;
+            }
+        };
+        let mut segments: BTreeMap<Segment, bool> = BTreeMap::new();
+        for file in &files {
+            let s = file.name.segment;
+            if s.start() < end && s.end() > start {
+                let sealed = segments.entry(s).or_insert(true);
+                *sealed &= file.name.state == FileState::Sealed;
+            }
+        }
+        let mut redone: BTreeSet<PathBuf> = BTreeSet::new();
+        for (segment, sealed) in &segments {
+            let path = summary_path(&ctx.data_dir, id, *segment);
+            // Not summarized yet: that is the run's to do.
+            if !sealed || !path.exists() {
+                continue;
+            }
+            let keep = summary::read(&path).ok().map(|old| old.novelty);
+            match summarize(ctx, &sensor, *segment, &files, keep, &mut run) {
+                Ok(()) => {
+                    run.summarized += 1;
+                    redone.insert(path);
+                }
+                Err(e) => run.errors.push(format!("{id}: summary: {e}")),
+            }
+        }
+        let mut hour = start - start % HOUR;
+        while hour < end {
+            done.kept += summaries_in_hour(&ctx.data_dir, id, hour)
+                .iter()
+                .filter(|p| !redone.contains(*p))
+                .filter(|p| summary_start(p).is_some_and(|t| t >= start && t < end))
+                .count() as u64;
+            hour += HOUR;
+        }
+        if !redone.is_empty() {
+            // As in a run: rollups go only as far as the oldest segment not yet summarized.
+            let waiting = files
+                .iter()
+                .map(|f| f.name.segment)
+                .filter(|s| !summary_path(&ctx.data_dir, id, *s).exists())
+                .map(Segment::start)
+                .min();
+            roll_ups(ctx, id, start, waiting, &mut run);
+        }
+    }
+    run.finished = now_micros();
+    (run, done)
+}
+
+/// `driveby reprocess --from --to`.
+pub fn reprocess_command(config: &Config, from: &str, to: &str) -> ExitCode {
+    let fail = |e: &str| {
+        eprintln!("driveby reprocess: {}", escape(e));
+        ExitCode::from(2)
+    };
+    let tz = match crate::dump::time_zone(config) {
+        Ok(tz) => tz,
+        Err(e) => return fail(&e),
+    };
+    let times = crate::period::parse_time(from, &tz).and_then(|f| {
+        crate::period::parse_time(to, &tz)
+            .map(|t| (crate::period::micros(f), crate::period::micros(t)))
+    });
+    let (start, end) = match times {
+        Ok((Some(start), Some(end))) if start < end => (start, end),
+        Ok(_) => return fail("--from must be before --to, and both after 1970"),
+        Err(e) => return fail(&e),
+    };
+    let _lock = match lock(&config.storage.data_dir) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            eprintln!("driveby reprocess: a run holds the lock; try again when it is done");
+            return ExitCode::from(3);
+        }
+        Err(e) => {
+            eprintln!(
+                "driveby reprocess: state/run.lock: {}",
+                escape(&e.to_string())
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    let ctx = match Context::new(config, now_micros()) {
+        Ok(ctx) => ctx,
+        Err(e) => {
+            eprintln!("driveby reprocess: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (mut run, done) = reprocess(&ctx, start, end);
+    let reports = crate::report::periodic::rewrite(config, start, end, ctx.now);
+    run.errors.extend(reports.errors);
+    println!(
+        "driveby reprocess: {} segments summarized again ({} kept as they were: their raw data \
+         was pruned), {} rollups, {} reports",
+        run.summarized, done.kept, run.rolled_up, reports.written
+    );
+    for file in &run.tampered {
+        eprintln!(
+            "driveby reprocess: {} doesn't match the seal log: it was changed after sealing",
+            escape(file)
+        );
+    }
+    for e in &run.errors {
+        eprintln!("driveby reprocess: {}", escape(e));
+    }
+    if run.errors.is_empty() && run.tampered.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn report(what: &str, run: &LastRun) {
     let s = &run.seal;
     let mut line = format!("driveby {what}: sealed {} files", s.sealed);
@@ -872,6 +1049,14 @@ fn report(what: &str, run: &LastRun) {
         if run.reports_deleted > 0 {
             let _ = write!(line, " ({} old run reports deleted)", run.reports_deleted);
         }
+        if run.pruned.hours > 0 {
+            let _ = write!(
+                line,
+                "; {} raw hours pruned ({})",
+                run.pruned.hours,
+                crate::status::human(run.pruned.bytes)
+            );
+        }
     }
     println!("{line}");
     for (file, why) in &s.failures {
@@ -886,6 +1071,9 @@ fn report(what: &str, run: &LastRun) {
             "driveby {what}: {} doesn't match the seal log: it was changed after sealing",
             escape(file)
         );
+    }
+    for w in &run.warnings {
+        eprintln!("driveby {what}: warning: {}", escape(w));
     }
     for e in &run.errors {
         eprintln!("driveby {what}: {}", escape(e));
@@ -920,6 +1108,11 @@ pub fn run(config: &Config, seal_only: bool, quiet_if_locked: bool) -> ExitCode 
         run.reports = reports.written;
         run.reports_deleted = reports.deleted;
         run.errors.extend(reports.errors);
+        // Then retention and the disk budget, once the reports have read what they need.
+        let pruned = crate::retention::prune(config, now_micros(), false);
+        run.pruned = pruned.pruned;
+        run.warnings.extend(pruned.warnings);
+        run.errors.extend(pruned.errors);
         run.finished = now_micros();
     }
     report(what, &run);

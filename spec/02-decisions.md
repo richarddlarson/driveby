@@ -96,6 +96,9 @@ Template:
 - [D-072](#d-072--rule-pack-classification-and-whats-new-as-built-r-014) Rule pack, classification, and what's new as built (R-014)
 - [D-073](#d-073--the-report-ui-and-driveby-report-as-built-r-015) The report UI and `driveby report` as built (R-015)
 - [D-074](#d-074--report-periods-the-index-and-scheduling-as-built-r-016) Report periods, the index, and scheduling as built (R-016)
+- [D-075](#d-075--publishing-and-the-viewer-as-built-r-017) Publishing and the viewer as built (R-017)
+- [D-076](#d-076--retention-the-disk-budget-and-reprocessing-as-built-r-018) Retention, the disk budget, and reprocessing as built (R-018)
+- [D-077](#d-077--network-context-and-the-lan-as-built-r-019) Network context and the LAN as built (R-019)
 <!-- index:end -->
 
 ---
@@ -1750,4 +1753,219 @@ Template:
   complete means a report never changes once written. The catch-up limit keeps a run short. The
   manifest makes the index and the deletions exact without reading the reports back. Links are
   data DriveBy writes, checked twice, so a report can only lead to another report.
+- The owner accepted it as written (2026-12-19).
+
+## D-075 — Publishing and the viewer as built (R-017)
+- Date: 2026-12-19
+- Status: Accepted (the owner, 2026-12-19)
+- Decision:
+  1. **The owner asked for R-017 to R-019 to be finished while away** (2026-12-19), with a report
+     of the decisions made, to change afterwards if needed. Nothing here was asked of the owner
+     first; every point is open to change.
+  2. **Published copies are written by `driveby run`, sent by `driveby publish`.** When
+     `[publish] target` is set, every run, calendar, and rolling report is also written,
+     redacted (point 3), to `<data_dir>/published/` at the same path, with its own
+     `manifest.json` and `index.html`. Custom reports stay local.
+     - The run unit keeps no network. A separate `driveby-publish.service` with its timer
+       (`*:03/5`, three minutes after each run; exposure 1.1) sends the folder. In containers,
+       `driveby schedule` publishes right after each run.
+     - The published folder follows the reports folder. A report written before publishing was
+       turned on is copied over the next runs, at most 100 a run, newest first. A run report
+       pruned from `reports/` is deleted here too. When the redaction settings change (their
+       fingerprint is kept in the published manifest), every copy is deleted and made again with
+       the new ones, so no copy shows what the settings now hide.
+     - Published pages carry `<meta name="robots" content="noindex, nofollow">` while
+       `[publish] noindex = true` (the default).
+  3. **What a published copy leaves out** (D-066's settings, as built):
+     - **The sensor's own addresses** become `sensor` in table keys, payloads, decoded fields,
+       and the samples' destinations, in plain and defanged forms. They are the addresses the
+       samples' connections arrived at (and unicast datagrams), the listener's addresses, and
+       `[publish] sensor_addresses` (for a public address behind NAT). `[publish] sensor_names`
+       hides host names that lead to the sensor, subdomains included.
+     - **Source addresses** cut to /24 (IPv6 /48) merge the sources of one network into one row,
+       which carries the busiest source's place and network. `hide` leaves out the source list,
+       the samples' sources, and new sources.
+     - **Credentials** hidden leave out the user name, password, and credential tables, and mask
+       in payloads `Authorization` and `Proxy-Authorization` headers, FTP and POP3 `PASS` lines,
+       IMAP `LOGIN` arguments, `AUTH PLAIN` tokens, and passwords in URLs. Credentials the
+       parsers don't know (a telnet login, the lines after `AUTH LOGIN`) stay in the bytes;
+       `payloads = "hide"` leaves out every payload.
+     - **Payloads** shown have the URLs in them defanged.
+     - Each sample lists what was edited, and the viewer says so ("Edited for publishing: …").
+       The overview carries a note saying what the copy leaves out.
+  4. **`driveby publish`** takes `state/publish.lock` (exit 3 if held), copies the published
+     folder as hard links into `state/publish/` while holding the reports lock (so a run never
+     changes what is being sent), then sends the copy. It writes `state/last-publish.json`;
+     `driveby status` shows the last publish and warns when it failed or never ran. Every
+     program runs from `/usr/bin`, `/bin`, or `/usr/local/bin` with a cleared environment and
+     fixed arguments, never through a shell.
+     - **rsync:** `--recursive --times --perms --chmod=D755,F644 --delete --delay-updates
+       --protect-args --timeout=300`, over `ssh -F /dev/null -i KEY -o IdentitiesOnly=yes -o
+       BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=KNOWN_HOSTS`. The
+       destination is `user@host:path` or an absolute local path (a mounted share).
+     - **git:** a clone in `state/publish/git/`, committed as `DriveBy <driveby@localhost>` with
+       hooks and signing off. The first commit of a UTC day is new; later ones that day amend it,
+       so the history has one commit a day, and the branch is pushed with `--force`. The
+       repository should be DriveBy's alone. Only the SSH and local transports are allowed
+       (`GIT_ALLOW_PROTOCOL=ssh:file`); a `.nojekyll` file lets GitHub Pages serve the files as
+       they are.
+     - **s3:** requests signed with AWS Signature Version 4, written here with `sha2` (no new
+       dependency) and tested against the examples in Amazon's documentation and RFC 4231. They
+       go through `egress::Store`: HTTPS only, the system's roots, no proxy, no redirects. The
+       key hashes in `state/publish/s3.json` mean only changed files are sent and only keys
+       DriveBy put there are deleted. The bucket is never listed. UI files go first and the
+       index and manifest last. Addresses are virtual-hosted unless `path_style = true`.
+  5. **Configuration.** `[publish]` gains `sensor_addresses`, `sensor_names`, `noindex`, and
+     `[publish.rsync]` (`destination`, `key_file`, `known_hosts`), `[publish.git]` (`remote`,
+     `branch`, `key_file`, `known_hosts`), and `[publish.s3]` (`endpoint`, `bucket`, `region`,
+     `prefix`, `path_style`, `key_file`: the access key id, then the secret).
+     - Key and host-key paths must be plain (letters, digits, `/._-+@`), because they go into an
+       SSH command line that git runs through a shell. Destinations and remotes are checked:
+       no leading `-`, no `ext::` or other transports.
+     - `driveby config check` checks the key files: they must exist, be readable only by their
+       owner (ssh refuses others), and belong to `driveby`.
+     - `[retention] run_reports` is gone: `[reports] keep_runs` (D-074) is the one setting.
+  6. **The viewer** (spec 12 §8): `deploy/caddy/Caddyfile`, for Caddy installed by the owner.
+     - **The default port is 9443, not 8443.** The default configuration's listener records
+       8443 (HTTPS, alternate), so the viewer couldn't use it. `[reports] viewer_port` (0: no
+       viewer) is the port `config check` compares with the listener's, warning if the listener
+       records it (in all-ports mode, unless it is in `exclude_ports`).
+     - The Caddyfile serves the reports folder read-only: `tls internal` (a LAN certificate from
+       Caddy's own CA; removed for a public name), basic authentication from
+       `DRIVEBY_VIEWER_HASH` (Caddy won't start without it), the reports' CSP as a header with
+       `frame-ancestors 'none'`, `nosniff`, `no-referrer`, no `Server` header, GET and HEAD only,
+       hidden dotfiles, no listings, and no admin API. A test checks that its CSP is the reports'.
+     - Caddy reads the reports folder through ACLs (spec 16 §2). It was not run here: Caddy isn't
+       installed on the development machine.
+- Why: Spec 12 §7–8 and D-013, D-043, and D-066, built. Writing the copies in the run and sending
+  them from another unit keeps the run unit offline and makes the sending side small: it copies
+  files and nothing else. Building the redacted copy from the summary (not by editing the local
+  page) means a hidden value is never written to the published folder at all. Deleting every copy
+  when the settings change is the only way to be sure no copy shows what the settings now hide.
+  System `rsync`, `ssh`, and `git` are what owners already trust for this; S3 signing is a page
+  of code checked against published examples, which is less than a new dependency.
+- The owner accepted it as written (2026-12-19).
+
+## D-076 — Retention, the disk budget, and reprocessing as built (R-018)
+- Date: 2026-12-19
+- Status: Accepted (the owner, 2026-12-19)
+- Decision:
+  1. **Made while the owner was away** (as D-075 point 1): every point is open to change.
+  2. **Only raw data is ever deleted, an hour folder at a time,** and only an hour that is
+     *ready*: over for two minutes, every file in it sealed, and every segment in it summarized.
+     Summaries, rollups, seal logs, and reports are never pruned (run reports go by `keep_runs`,
+     D-074). Deleting goes through folder descriptors reached one plain name at a time, like
+     sealing (D-062). It removes only names the sensors could have written, then the hour folder,
+     then the day, month, and year folders left empty. A folder holding anything else is kept
+     and reported.
+  3. **`[retention] raw`** (a duration) deletes every ready hour that ended longer ago. Hours
+     that old but not ready are kept, with a warning.
+  4. **The disk budget.** Above `hard_limit`, the oldest ready hours across the sensors go,
+     oldest first, until usage is below `soft_limit`. A sensor gives no more hours after its
+     first one that isn't ready, so its data is never deleted out of order.
+     - **The newest day of raw data is never deleted for the budget.** Found while testing: on a
+       development machine whose disk other programs had filled to 98 %, a run deleted every
+       raw hour and still couldn't reach the limit. On a shared disk, deleting it all wouldn't
+       help, and `dump` and `reprocess` would lose the recent past. The sensors'
+       `min_free_disk` guard (spec 06 §5) remains the last line. `[retention] raw` may still be
+       shorter than a day.
+     - A percentage measures the file system (D-061) through `statvfs`; a size walks the data
+       folder, and only when a limit is a size, so the usual run reads no folders at all. The
+       space freed is counted as the files' sizes.
+     - Still above the soft limit after all of that: a warning says what is left.
+  5. **When.** `driveby run` prunes after it writes the reports, under the run lock, and keeps
+     the counts in `state/last-run.json`; `driveby status` shows them. `driveby prune` takes the
+     run lock (exit 3 if held). `--dry-run` lists each hour, its size, and why, and deletes
+     nothing.
+  6. **The soft limit warns** in `driveby status` (as before), as a warning line from `driveby run`
+     (the journal), and as a note in the local run and rolling reports, which show the present.
+     It isn't in calendar reports, which show the past, or in published copies, where it is the
+     owner's business.
+  7. **`driveby reprocess --from --to`** (times as for `report`, in the report time zone) takes
+     the run lock.
+     - It summarizes again every segment in the period that has a summary and still has its
+       sealed raw data, with the current feeds and rules. Segments not yet summarized are left
+       to the run; summaries whose raw data was pruned are kept and counted.
+     - **Each new summary keeps the old one's novelty.** What was new when it arrived stays new,
+       and nothing becomes new for having been read again. Keys only the new rules or feeds
+       produce are added to the first-seen sets without being shown as new.
+     - Rollups over the period are rebuilt by the run's own rule (a rollup older than its
+       inputs), as far as the oldest segment not yet summarized.
+     - Every run, calendar, and rolling report in the reports folder whose period overlaps is
+       written again, at its path, with its comparison and links, and its published copy.
+       Reports made on request are left: `driveby report` makes them again.
+     - Its line: `driveby reprocess: 288 segments summarized again (12 kept as they were: their
+       raw data was pruned), 30 rollups, 14 reports`.
+  8. Every command is now built, so `driveby` no longer has a "not built yet" answer.
+- Why: Spec 09 §6–7 and D-015, built. Deleting only summarized hours means pruning never loses
+  anything a report needs. Going oldest first per sensor, and stopping at a sensor's first hour
+  that isn't ready, keeps what is left a contiguous recent span. The one-day floor trades a little
+  disk for not destroying data in the case where destroying it can't help. Keeping the old novelty
+  is the only way reprocessing can't invent "new" findings in the past.
+- The owner accepted it as written (2026-12-19).
+
+## D-077 — Network context and the LAN as built (R-019)
+- Date: 2026-12-19
+- Status: Accepted (the owner, 2026-12-19)
+- Decision:
+  1. **Made while the owner was away** (as D-075 point 1): every point is open to change.
+  2. **Summaries count what the context needs**, when they are made (like enrichment, they record
+     the configuration of their time; `driveby reprocess` applies a new one). The format stays 1.
+     - **`address_class`**, in every context: arrivals from addresses that can't be a real source
+       on the internet, by class: private (RFC 1918, RFC 4193), shared (CGNAT), loopback,
+       link-local, benchmarking, multicast, reserved, unspecified. **Documentation ranges (RFC
+       5737, RFC 3849) aren't flagged.** Test data and examples use them, and a real one is as
+       harmless as any other spoofed address.
+     - In LAN context:
+       - **`scope`** counts arrivals as internal or external by `lan_ranges`;
+       - **`lan_host`** counts arrivals by internal address;
+       - **`lan_mac`** counts the capture's Ethernet frames from internal hosts by MAC address,
+         address, and the organization the IEEE registry gives the MAC's prefix (ARP gives the
+         sender's address);
+       - **`lan_chatter`** counts frames to a group (broadcast or multicast, by the Ethernet
+         destination; by the IP destination on links without one) by host and protocol: mDNS,
+         SSDP, NetBIOS, DHCP, DHCPv6, LLMNR, WS-Discovery, Ubiquiti and Tuya discovery, IPv6
+         neighbor discovery, multicast listener reports, IGMP, ARP, else "UDP <port>".
+     - `lan_host` and `lan_chatter` are first-seen dimensions, so a new host on the LAN, or a host
+       announcing a new service, is listed in "What's new" (spec 11 §8's unexpected services).
+  3. **The default `lan_ranges`** are 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, and
+     fe80::/10. That is spec 07's list; the template had shown fd00::/8 and left out 169.254/16.
+  4. **The report's network section**, read with `[network]` as it is when the report is
+     written:
+     - **internet:** a card of the address classes, "Sources that can't be real on the
+       internet", near the end;
+     - **forwarded:** the same card, and the SNAT check. When one private, shared, or link-local
+       address sent at least 90 % of at least 20 arrivals, a note at the top of the report says the
+       router is rewriting source addresses and nothing about the sources can be known;
+     - **lan:** "The LAN", right after the overview (spec 11 §8: outside-in first). It shows
+       internal and external counts; a card when hosts were raised; the outside sources (with
+       their profiles); every host (name, MAC addresses, maker, arrivals, chatter, ports, and what
+       was raised); and the chatter by host and protocol. A note at the top counts the records
+       from outside.
+  5. **Lateral movement** is raised for a LAN host, from its source row:
+     - it touched 10 or more ports;
+     - it was classified `credential` (logins);
+     - it reached for 445, 139, or 3389 (SMB or RDP);
+     - it was classified `exploit` or `malware`.
+
+     Raised hosts sort first. Only the sensor's view exists, so "many hosts" and "between
+     workstations" can't be seen; a host that reaches for the sensor's SMB is already one
+     workstation reaching for another.
+  6. **Names** come from `[[network.host]]` by address or by MAC address (in any letter case), as
+     the configuration says when the report is written. Host names the hosts announce (mDNS,
+     NetBIOS, DHCP) are **not read**: parsing them is more hostile input for little gain, and the
+     owner's own names do the job. They can be added later.
+  7. **Vendors need the `oui` feed**, which stays off by default (D-071): turning it on is a
+     download from the IEEE, which is the owner's call. The LAN section says how to turn it on
+     when a report has no vendors. The feed's parser existed; now the tables read it.
+  8. **Published copies** keep the counts, the classes, the SNAT check (its address cut like any
+     source), and the outside sources (redacted like the other sources). They leave out the LAN's
+     hosts, MAC addresses, makers, names, and chatter, and `lan_host`, `lan_mac`, and
+     `lan_chatter` in "What's new"; the section says so.
+- Why: Spec 07 §5 and spec 11 §8, built, and the owner's word for R-019: "the reporting portion of
+  the app would know that this is inside a LAN and would then be able to further characterize
+  traffic with that context in mind." Counting in the summaries, as dimensions, means rollups and
+  every report period get the LAN view at no extra cost, and the section reads only what the
+  summary kept. A LAN's layout is the owner's private business, hence what published copies leave
+  out.
 - The owner accepted it as written (2026-12-19).

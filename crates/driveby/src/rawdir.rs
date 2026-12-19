@@ -114,6 +114,12 @@ impl Dir {
         Ok(())
     }
 
+    /// Removes an empty subfolder (a link is not followed).
+    pub fn remove_dir(&self, name: &str) -> io::Result<()> {
+        rustix::fs::unlinkat(&self.0, plain(name)?, AtFlags::REMOVEDIR)?;
+        Ok(())
+    }
+
     /// Whether a name exists (without following a link).
     pub fn exists(&self, name: &str) -> io::Result<bool> {
         match rustix::fs::statat(&self.0, plain(name)?, AtFlags::SYMLINK_NOFOLLOW) {

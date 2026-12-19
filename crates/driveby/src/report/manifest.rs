@@ -63,6 +63,9 @@ pub struct Manifest {
     /// The reports, by kind, unit, and start.
     #[serde(default)]
     pub reports: Vec<Entry>,
+    /// In the published folder: the settings its copies were redacted with (R-017).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redaction: Option<String>,
 }
 
 impl Manifest {

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Component;
 
-use crate::file::{CaptureLevel, Config, Context, Protocol, Response};
+use crate::file::{CaptureLevel, Config, Context, Protocol, PublishTarget, Response};
 use crate::presets;
 use crate::units::{DiskAmount, Duration, Size};
 
@@ -435,6 +435,266 @@ fn other(config: &Config, p: &mut Problems) {
         );
     }
     feeds(config, p);
+    viewer(config, p);
+    publish(config, p);
+}
+
+/// The viewer's port must not be one the listener records (spec 12 §8).
+fn viewer(config: &Config, p: &mut Problems) {
+    let port = config.reports.viewer_port;
+    if port == 0 {
+        return;
+    }
+    let listed = config
+        .listen
+        .port
+        .iter()
+        .any(|l| l.port == port && l.protocol == Protocol::Tcp);
+    let caught = config.sensor.capture_level == CaptureLevel::AllPortsAndCapture
+        && !config.sensor.exclude_ports.contains(&port);
+    if listed || caught {
+        p.warn(
+            "reports.viewer_port",
+            format!(
+                "the listener records port {port}, where the viewer serves the reports: move \
+                 one, or add {port} to sensor.exclude_ports"
+            ),
+        );
+    }
+}
+
+/// Whether `path` can go in an SSH command line as it is: absolute, without `..`, and only
+/// letters, digits, and `/._-+@` (git runs `GIT_SSH_COMMAND` through a shell).
+pub fn plain_path(path: &std::path::Path) -> bool {
+    let Some(text) = path.to_str() else {
+        return false;
+    };
+    path.is_absolute()
+        && text.len() <= 1024
+        && !path.components().any(|c| matches!(c, Component::ParentDir))
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-+@".contains(&b))
+}
+
+/// Whether `text` is a host name: labels of letters, digits, and `-`, joined by dots.
+pub fn host_name(text: &str) -> bool {
+    (1..=253).contains(&text.len())
+        && text.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+/// An SSH destination's host: a host name, or an address in brackets.
+fn ssh_host(text: &str) -> bool {
+    if let Some(inner) = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+        return inner.parse::<std::net::IpAddr>().is_ok();
+    }
+    host_name(text) || text.parse::<std::net::Ipv4Addr>().is_ok()
+}
+
+/// `[user@]host:path` as rsync and git take it over SSH, or `None` if `text` isn't one.
+pub fn ssh_destination(text: &str) -> Option<(Option<&str>, &str, &str)> {
+    if text.starts_with('-') || text.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+        return None;
+    }
+    let (login, path) = if text.starts_with('[') {
+        let close = text.find("]:")?;
+        (&text[..=close], &text[close + 2..])
+    } else {
+        text.split_once(':')?
+    };
+    let (user, host) = match login.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, login),
+    };
+    let user_ok = user.is_none_or(|u| {
+        (1..=64).contains(&u.len())
+            && !u.starts_with('-')
+            && u.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    });
+    (user_ok && ssh_host(host) && !path.is_empty() && !path.starts_with('-'))
+        .then_some((user, host, path))
+}
+
+/// A local destination: an absolute path without `..` or control characters.
+fn local_destination(text: &str) -> bool {
+    let path = std::path::Path::new(text);
+    path.is_absolute()
+        && !path.components().any(|c| matches!(c, Component::ParentDir))
+        && !text.bytes().any(|b| b.is_ascii_control())
+}
+
+/// Whether `text` is a git remote DriveBy pushes to: `[user@]host:path`, `ssh://…`, or a local
+/// path. Other transports (`ext::`, `http://`, `file://`) are refused.
+pub fn git_remote(text: &str) -> bool {
+    if let Some(rest) = text.strip_prefix("ssh://") {
+        let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        let host = host
+            .rsplit_once(':')
+            .filter(|(_, port)| port.parse::<u16>().is_ok())
+            .map_or(host, |(h, _)| h);
+        return ssh_host(host)
+            && !path.is_empty()
+            && !text.bytes().any(|b| b.is_ascii_control() || b == b' ');
+    }
+    if text.contains("::") || text.contains("://") {
+        return false;
+    }
+    local_destination(text) || ssh_destination(text).is_some()
+}
+
+/// A branch name: letters, digits, and `._/-`, not starting with `-` or `/`, without `..`.
+fn branch(text: &str) -> bool {
+    (1..=100).contains(&text.len())
+        && !text.starts_with(['-', '/', '.'])
+        && !text.ends_with(['/', '.'])
+        && !text.contains("..")
+        && !text.contains("//")
+        && !text.to_ascii_lowercase().ends_with(".lock")
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
+}
+
+fn publish(config: &Config, p: &mut Problems) {
+    let publish = &config.publish;
+    for (i, name) in publish.sensor_names.iter().enumerate() {
+        if !host_name(name) {
+            p.error(format!("publish.sensor_names[{i}]"), "not a host name");
+        }
+    }
+    let key_files = |p: &mut Problems,
+                     section: &str,
+                     key: &Option<std::path::PathBuf>,
+                     hosts: &Option<std::path::PathBuf>,
+                     needed: bool| {
+        for (name, file) in [("key_file", key), ("known_hosts", hosts)] {
+            match file {
+                Some(path) if !plain_path(path) => p.error(
+                    format!("publish.{section}.{name}"),
+                    "use an absolute path of letters, digits, and /._-+@",
+                ),
+                None if needed => p.error(
+                    format!("publish.{section}.{name}"),
+                    "needed for a destination reached over SSH",
+                ),
+                _ => {}
+            }
+        }
+    };
+    match publish.target {
+        PublishTarget::None => {}
+        PublishTarget::Rsync => {
+            let r = &publish.rsync;
+            let remote = ssh_destination(&r.destination).is_some();
+            if !remote && !local_destination(&r.destination) {
+                p.error(
+                    "publish.rsync.destination",
+                    "use user@host:path, or an absolute local path",
+                );
+            }
+            key_files(p, "rsync", &r.key_file, &r.known_hosts, remote);
+        }
+        PublishTarget::Git => {
+            let g = &publish.git;
+            if !git_remote(&g.remote) {
+                p.error(
+                    "publish.git.remote",
+                    "use git@host:owner/repo.git, ssh://host/path, or an absolute local path",
+                );
+            }
+            if !branch(&g.branch) {
+                p.error("publish.git.branch", "not a branch name DriveBy can push");
+            }
+            let local = local_destination(&g.remote);
+            key_files(p, "git", &g.key_file, &g.known_hosts, !local);
+        }
+        PublishTarget::S3 => s3(config, p),
+    }
+}
+
+fn s3(config: &Config, p: &mut Problems) {
+    let s = &config.publish.s3;
+    let host = s
+        .endpoint
+        .strip_prefix("https://")
+        .map(|h| h.trim_end_matches('/'));
+    let host_ok = host.is_some_and(|h| {
+        let name = h
+            .rsplit_once(':')
+            .filter(|(_, port)| port.parse::<u16>().is_ok())
+            .map_or(h, |(name, _)| name);
+        host_name(name)
+    });
+    if !host_ok {
+        p.error(
+            "publish.s3.endpoint",
+            "use the service's https:// address, without a path, such as \
+             \"https://s3.us-east-1.amazonaws.com\"",
+        );
+    }
+    let bucket_ok = (3..=63).contains(&s.bucket.len())
+        && !s.bucket.starts_with(['.', '-'])
+        && !s.bucket.ends_with(['.', '-'])
+        && s.bucket
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
+    if !bucket_ok {
+        p.error(
+            "publish.s3.bucket",
+            "use 3 to 63 lower-case letters, digits, dots, and hyphens",
+        );
+    }
+    if s.region.is_empty()
+        || s.region.len() > 32
+        || !s
+            .region
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        p.error(
+            "publish.s3.region",
+            "use a region such as \"us-east-1\", or \"auto\"",
+        );
+    }
+    let prefix_ok = s.prefix.is_empty()
+        || (s.prefix.len() <= 200
+            && s.prefix.ends_with('/')
+            && !s.prefix.starts_with('/')
+            && s.prefix
+                .split('/')
+                .filter(|part| !part.is_empty())
+                .all(|part| {
+                    part != ".."
+                        && part != "."
+                        && part
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                }));
+    if !prefix_ok {
+        p.error(
+            "publish.s3.prefix",
+            "use a folder such as \"reports/\": letters, digits, and ._-, ending in /",
+        );
+    }
+    match &s.key_file {
+        None => p.error(
+            "publish.s3.key_file",
+            "name the file holding the access key",
+        ),
+        Some(path) if !path.is_absolute() => {
+            p.error("publish.s3.key_file", "use an absolute path");
+        }
+        Some(_) => {}
+    }
 }
 
 /// The longest User-Agent or URL accepted.
@@ -653,6 +913,15 @@ mod tests {
                calendar = ["day", "fortnight"]
                rolling = ["all", "24", "7d"]
                keep_runs = "forever"
+               viewer_port = 8080
+               [[listen.port]]
+               port = 8080
+               [publish]
+               target = "rsync"
+               sensor_names = ["bad name"]
+               [publish.rsync]
+               destination = "-e sh:x"
+               key_file = "/etc/driveby/keys/my key"
                [listen.preset.Mine]
                framing = "line"
                greeting = '\q'"#,
@@ -675,8 +944,69 @@ mod tests {
                 "reports.calendar[1]",
                 "reports.rolling[1]",
                 "reports.keep_runs",
+                "reports.viewer_port",
+                "publish.sensor_names[0]",
+                "publish.rsync.destination",
+                "publish.rsync.key_file",
             ],
             "{found:?}"
+        );
+    }
+
+    #[test]
+    fn publish_destinations() {
+        assert_eq!(
+            ssh_destination("www@example.org:/srv/reports"),
+            Some((Some("www"), "example.org", "/srv/reports"))
+        );
+        assert_eq!(
+            ssh_destination("[2001:db8::1]:reports"),
+            Some((None, "[2001:db8::1]", "reports"))
+        );
+        for bad in [
+            "-oProxyCommand=x:y",
+            "host:",
+            "a b:c",
+            "host:-x",
+            "ex ample:/x",
+            "/local",
+        ] {
+            assert_eq!(ssh_destination(bad), None, "{bad}");
+        }
+        for good in [
+            "git@github.com:owner/site.git",
+            "ssh://git@example.org:2222/srv/site.git",
+            "/srv/git/site.git",
+        ] {
+            assert!(git_remote(good), "{good}");
+        }
+        for bad in [
+            "ext::sh -c touch% /tmp/x",
+            "https://github.com/owner/site.git",
+            "file:///srv/site.git",
+            "relative/path",
+            "ssh://bad host/x",
+        ] {
+            assert!(!git_remote(bad), "{bad}");
+        }
+        assert!(branch("gh-pages") && branch("main") && !branch("-f") && !branch("a..b"));
+        assert!(plain_path(std::path::Path::new(
+            "/etc/driveby/keys/publish"
+        )));
+        assert!(!plain_path(std::path::Path::new("/etc/driveby/keys/a;b")));
+        assert!(!plain_path(std::path::Path::new("keys/publish")));
+        let found = problems(
+            "[publish]\ntarget = \"s3\"\n[publish.s3]\nendpoint = \"http://x/\"\nbucket = \"A\"\n\
+             region = \"\"\nprefix = \"../\"\n",
+        );
+        assert_eq!(found.len(), 5, "{found:?}");
+        let fine: Vec<String> = Vec::new();
+        assert_eq!(
+            problems(
+                "[publish]\ntarget = \"s3\"\n[publish.s3]\nendpoint = \"https://example.r2.cloudflarestorage.com\"\n\
+                 bucket = \"my-reports\"\nregion = \"auto\"\nprefix = \"driveby/\"\nkey_file = \"/etc/driveby/keys/s3\"\n"
+            ),
+            fine
         );
     }
 

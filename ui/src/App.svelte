@@ -12,6 +12,7 @@
   import type { Item } from './lib/view';
   import Credits from './sections/Credits.svelte';
   import Health from './sections/Health.svelte';
+  import Network from './sections/Network.svelte';
   import New from './sections/New.svelte';
   import Overview from './sections/Overview.svelte';
   import Tables from './sections/Tables.svelte';
@@ -40,6 +41,7 @@
   }
 
   const SECTIONS = [
+    ['network', 'Network'],
     ['timeline', 'Timeline'],
     ['map', 'Map'],
     ['who', 'Who'],
@@ -148,6 +150,7 @@
   <div class="layout" class:with-panel={ui.sample !== null || ui.source !== null}>
     <main id="main" tabindex="-1">
       <Overview {data} />
+      {#if data.network.context === 'lan'}<Network {data} />{/if}
       <Timeline {data} />
       <WorldMap {data} />
       <Who {data} />
@@ -206,6 +209,7 @@
         ]}
       />
       <New {data} />
+      {#if data.network.context !== 'lan'}<Network {data} />{/if}
       <Health {data} />
       <Credits {data} />
       <footer class="muted small">

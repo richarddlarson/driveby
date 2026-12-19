@@ -162,3 +162,15 @@ median over the past 4 weeks (when that much history exists) and flag large burs
     visible as normal;
   - **outside in:** external sources reaching the sensor, which in a LAN means a port forward or a
     hole in the perimeter, shown first.
+
+**As built (R-019, D-077).**
+- The report's "The LAN" section comes right after the overview. A note at the top counts the
+  records from outside, and the outside sources come first.
+- **Lateral movement** is raised for a host that touched 10 or more ports, tried logins, reached
+  for SMB or RDP (445, 139, 3389), or sent exploits or malware. Only the sensor's view exists, so
+  "many hosts" can't be seen.
+- **Unexpected services**: a new host, or a host announcing a new service, is listed in "What's
+  new" (`lan_host` and `lan_chatter` are first-seen dimensions).
+- **Chatter** is listed by host and protocol.
+- Names come from `[[network.host]]`. Names the hosts announce aren't read.
+- Published copies keep the counts and leave out the hosts and the chatter.

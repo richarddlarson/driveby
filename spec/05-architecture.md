@@ -155,7 +155,7 @@ the exact list is enforced by review and `cargo deny`.
 | `maxminddb` (no default features: read into memory, no mmap) | reading MMDB geo and ASN databases (D-071) | ISC |
 | `regex`, `aho-corasick` | rule matching in linear time (no backtracking) | MIT / Apache-2.0 |
 | `serde-saphyr` (only `deserialize`) | the rule files and uap-core's `regexes.yaml`, read with enforced budgets (D-072) | MIT / Apache-2.0 |
-| `ureq` (no default features, `rustls-no-provider`; ring, the system's CA bundle) | downloading feeds, keyed APIs (only through `egress`, D-071) | MIT / Apache-2.0 |
+| `ureq` (no default features, `rustls-no-provider`; ring, the system's CA bundle) | downloading feeds, keyed APIs, and S3 publishing (only through `egress`, D-071, D-075) | MIT / Apache-2.0 |
 | `flate2` (no default features, `rust_backend`: `miniz_oxide`) | gzip-compressed feeds (D-071) | MIT / Apache-2.0 |
 | `sha2` | file hashes, JA4, the HTTP header-order fingerprint | MIT / Apache-2.0 |
 | `md-5` | HASSH, which is an MD5 (D-070) | MIT / Apache-2.0 |

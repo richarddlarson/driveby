@@ -109,7 +109,67 @@ pub fn machine(config: &Config, etc: &Path, sys_net: &Path) -> Vec<Finding> {
     if let Err(e) = crate::dump::time_zone(config) {
         found.push(error(e));
     }
+    publish_files(config, accounts.as_ref().ok(), &mut found);
     found
+}
+
+/// The publishing target's key files: there, and readable only by the reporter's user (`ssh`
+/// refuses a key anyone else can read).
+fn publish_files(config: &Config, accounts: Option<&Accounts>, found: &mut Vec<Finding>) {
+    use driveby_config::file::PublishTarget;
+    let p = &config.publish;
+    let files: Vec<(&str, &Path, bool)> = match p.target {
+        PublishTarget::None => Vec::new(),
+        PublishTarget::Rsync => [
+            ("publish.rsync.key_file", p.rsync.key_file.as_deref(), true),
+            (
+                "publish.rsync.known_hosts",
+                p.rsync.known_hosts.as_deref(),
+                false,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(k, f, secret)| f.map(|f| (k, f, secret)))
+        .collect(),
+        PublishTarget::Git => [
+            ("publish.git.key_file", p.git.key_file.as_deref(), true),
+            (
+                "publish.git.known_hosts",
+                p.git.known_hosts.as_deref(),
+                false,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(k, f, secret)| f.map(|f| (k, f, secret)))
+        .collect(),
+        PublishTarget::S3 => {
+            p.s3.key_file
+                .as_deref()
+                .map_or_else(Vec::new, |f| vec![("publish.s3.key_file", f, true)])
+        }
+    };
+    for (key, file, secret) in files {
+        let shown = escape(&file.display().to_string());
+        match std::fs::metadata(file) {
+            Err(_) => found.push(error(format!("{key}: {shown} doesn't exist"))),
+            Ok(meta) => {
+                if secret && meta.mode() & 0o077 != 0 {
+                    found.push(error(format!(
+                        "{key}: {shown} is readable by others; chmod 600 it"
+                    )));
+                }
+                if secret
+                    && let Some(accounts) = accounts
+                    && meta.uid() != accounts.reporter.uid
+                {
+                    found.push(error(format!(
+                        "{key}: {shown} must belong to {}, which publishes",
+                        accounts::REPORTER
+                    )));
+                }
+            }
+        }
+    }
 }
 
 /// `driveby config check`.
