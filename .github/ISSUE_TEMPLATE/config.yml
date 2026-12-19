@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/richarddlarson/driveby/security/advisories/new
+    about: Please don't open a public issue for security problems.
+  - name: Questions and ideas to discuss
+    url: https://github.com/richarddlarson/driveby/discussions
+    about: Ask a question or float an idea before opening an issue.

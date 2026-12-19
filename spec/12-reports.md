@@ -1,0 +1,152 @@
+# 12 — Reports
+
+Decisions: D-013 (destinations), D-020 (periods), D-021 (static, offline, safe), D-022 (UI stack),
+D-041 (narrative), D-043 (viewer).
+
+## 1. Goals
+A report should let someone glance at it for ten seconds and know what happened ("quiet night; the
+usual scanners; one new exploit attempt against Ivanti from a host in a residential network"), and
+then dig as deep as they like, down to the exact bytes of a single request. It must be beautiful,
+fast, offline, and impossible for the traffic it displays to attack the reader.
+
+## 2. Report periods (D-020)
+
+| Kind | Covers | Generated | File |
+|------|--------|-----------|------|
+| **Run** | the time since the previous run's report (normally one segment) | every `driveby run` | `runs/YYYY/MM/DD/<YYYYMMDD>T<HHMM>Z.html` |
+| **Calendar** | a closed period in the report time zone: 15m, 30m, 1h, 2h, 3h, 4h, 6h, 12h, day, ISO week, month, quarter, year | once, when the period closes (and again on `reprocess`) | `periods/<unit>/…`, for example `periods/day/2026/12/18.html`, `periods/week/2026-W51.html`, `periods/month/2026-12.html` |
+| **Rolling** | the last 1h, 24h, 7d, 30d, and all time (configurable) | rebuilt every run | `latest/1h.html`, `latest/24h.html`, …, `latest/all.html` |
+| **Custom** | any span aligned to segments | on request: `driveby report --from … --to …` or `--last 3d` | `custom/<from>_<to>.html` |
+
+Which calendar units are generated is `[reports] calendar` (default `["1h", "day", "week", "month",
+"year"]`); rolling windows are `[reports] rolling`. A period that contains a sensor outage says so
+(and shows the gap on its timeline). Each report also compares its period with the previous period
+of the same length ("+38 % connections, 12 new countries").
+
+## 3. What a report shows
+Sections, in order; each can be collapsed, and each summary links to the detail behind it.
+1. **The tale.** A plain-language summary built from templates (D-041): volume and change, where it
+   came from, what it mostly was, the most serious thing that happened, and what was new. Plus
+   headline numbers (connections, scans, sources, countries, networks, exploit attempts, credentials
+   tried, new things).
+2. **Timeline.** Volume over the period, stacked by category, with a brush to zoom (zooming filters
+   every other section); a calendar heatmap for periods of a month or more; hour-of-day × weekday
+   heatmap for periods of a week or more.
+3. **World map.** Sources by country (choropleth) and by city (points sized by volume), with
+   switches for "all", "exploit", "credential", "crawler", and so on. Country → networks → addresses
+   drill-down.
+4. **Who.** Top sources, networks (ASN and organization), countries, and source types (research
+   scanners, crawlers, cloud, residential, Tor, blocklisted), each with sparkline, first and last seen,
+   ports touched, and categories. Clicking a source opens its **profile**: everything it did in the
+   period, its enrichment, list memberships, and the history of that address on this sensor.
+5. **What.** Categories and rules (with severity, CVE and KEV badges, ATT&CK technique), a Sankey
+   diagram from source type → category → targeted port; for each rule, sample requests.
+6. **Where they knocked.** Ports and protocols: the expected vs. the actually-spoken protocol, scans
+   vs. connections per port, and the "unexpected protocol on this port" list.
+7. **Web.** HTTP methods, paths (grouped by pattern), hosts asked for, user-agents and their
+   families, top exploit paths, and verified vs. claimed crawlers (a user-agent claiming Googlebot from
+   an address outside Google's ranges is flagged).
+8. **Fingerprints.** JA4 (with known client names), HASSH, SSH client strings, TCP/IP OS guesses,
+   scanner-tool tells.
+9. **Credentials** (when Telnet/FTP presets or emulation collected any): top usernames, passwords,
+   and pairs; per source. Hidden in published reports unless allowed (Q4).
+10. **Payloads.** Grouped by fuzzy hash; extracted dropper URLs, domains, and commands (defanged), with
+    URLhaus or ThreatFox status if that key is set.
+11. **What's new.** Everything seen for the first time on this sensor, and bursts (spec 11 §7).
+12. **LAN** (LAN context only): internal hosts, lateral-movement findings, discovery chatter,
+    outside-in traffic (spec 11 §8).
+13. **Request viewer.** Any record can be opened: decoded fields, headers, and the raw bytes as an
+    escaped text view and a hex view, never rendered.
+14. **Health.** Sensor uptime and gaps, drops by reason, kernel capture drops, parse errors, feed
+    ages, disk use, and the run's own timings.
+15. **Sources and credits.** Each dataset used, with its version, date, license, and required
+    attribution (spec 15 §3).
+
+## 4. Output layout
+
+```
+reports/
+├── index.html                 # the landing page: rolling reports, a calendar of periods, recent runs
+├── assets/
+│   ├── app-<hash>.js          # the UI bundle (D-022), content-hashed, shared by every report
+│   └── app-<hash>.css
+├── latest/  runs/  periods/  custom/
+└── manifest.json              # every report, its period, and its summary numbers (for the index)
+```
+
+Every report page is one HTML file referencing the shared assets by relative path and containing
+its own data (§6). Changing DriveBy's version adds new hashed assets; old reports keep working with
+the old ones, which are deleted only when no report references them. `--standalone` writes a single
+file with the assets inlined, for sending one report to someone.
+
+Size budget: a report's embedded data is at most 2 MB by default (`[reports] max_data`); beyond
+that, tables are cut to their top rows with a note pointing to `driveby dump` or a shorter period.
+
+## 5. The UI (D-022)
+- **Stack:** TypeScript (strict), Svelte 5, Apache ECharts 6 (charts, map, Sankey, heatmaps),
+  Vite. Country shapes from Natural Earth (1:110m, public domain), simplified and bundled. No other
+  runtime dependencies without a decision. Development dependencies: TypeScript, Vite, the Svelte
+  plugin, ESLint with `eslint-plugin-svelte` (including `svelte/no-at-html-tags` as an error),
+  Prettier, Vitest, and Playwright for the browser tests (spec 18 §6).
+- **Look:** a clean dashboard layout with a sticky header (period, sensor, navigation to the
+  previous and next period of the same kind), cards for the sections, dense but readable tables, and
+  a color system that works in light and dark mode (follows the system, with a toggle). Category
+  colors are a fixed, colorblind-safe palette, always paired with labels.
+- **Interaction:** global filters (category, country, ASN, port, protocol, source type, rule, text
+  search over parsed fields) apply to every section; time brushing; sortable, paginated tables with
+  CSV export; deep links (the URL fragment holds the filters, so a view can be bookmarked or shared);
+  keyboard navigation; the request viewer as a side panel.
+- **Accessibility (N-9):** semantic HTML, every chart has a table view and an `aria-label` summary,
+  contrast at WCAG AA, focus visible, no information by color alone, motion reduced when the
+  system asks.
+- **Performance:** the bundle stays under 1 MB gzipped; a 2 MB data report is interactive in under
+  a second on a mid-range laptop; tables virtualize long lists.
+
+## 6. Safety (D-021, D-039)
+Every string in a report from traffic data is hostile. The rules:
+1. **Data is embedded as JSON**, in `<script type="application/json" id="driveby-data">`, serialized
+   with `<`, `>`, `&`, U+2028, and U+2029 escaped as `\u003c` etc., so no content can close the
+   element. The UI reads it with `JSON.parse(element.textContent)`.
+2. **Text only.** The UI renders traffic strings as text nodes (Svelte's default); `{@html}`,
+   `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, and
+   string `setTimeout` are banned by lint rules. Chart labels and tooltips use ECharts' text
+   rendering with HTML tooltips turned off (or given escaped text only, enforced by a single
+   formatter helper).
+3. **No live links from traffic data.** URLs and domains are defanged and shown as text; there is no
+   link whose target comes from traffic data. Links within the report folder are built from fixed
+   patterns.
+4. **Control characters** and bidirectional overrides are shown as visible escapes (`\x1b`, `⟨U+202E⟩`)
+   in all views.
+5. **Content Security Policy** in a `<meta http-equiv>` on every page (and as a header from the
+   viewer, D-043): `default-src 'none'`; scripts and styles only from the report's own assets (no
+   `'unsafe-inline'`, no `'unsafe-eval'`); images only from the report itself and `data:`;
+   `connect-src 'none'`; `form-action 'none'`; `base-uri 'none'`. The exact source expressions are
+   the strictest that work both from `file://` and over HTTPS in current Chromium, Firefox, and
+   Safari, settled and recorded when R-015 builds them, with a browser test proving it (spec 18 §6).
+6. **Nothing remote:** no fonts, tiles, images, or scripts from anywhere else. The system font stack
+   is used.
+7. **The safety test** (spec 18 §6) opens reports built from the hostile corpus in headless browsers
+   and fails on any script execution, dialog, navigation, network request, or CSP violation.
+
+## 7. Publishing (D-013)
+`[publish]` (off by default) copies the reports folder after each run to one target:
+- **`rsync`**: to `user@host:path` over SSH, using the system's `rsync` and `ssh` with a dedicated key
+  (`driveby` runs them with fixed arguments, without a shell, D-039).
+- **`git`**: commits the folder to a local clone and pushes it (for GitHub Pages or any git host),
+  with a dedicated deploy key; history is squashed to one commit per day to keep the repository small.
+- **`s3`**: any S3-compatible store (Amazon S3, Cloudflare R2, Backblaze B2, MinIO), with credentials
+  from a key file. (Built after rsync and git.)
+
+**Redaction for published copies** (Q4 decides the rest): the sensor's own addresses are replaced by
+`sensor` by default (`[publish] redact_sensor = true`), and published reports carry a
+`<meta name="robots" content="noindex">` unless the owner turns it off. Publishing never runs the
+sensors' data through any outside service.
+
+## 8. The viewer (D-043)
+DriveBy ships `deploy/caddy/Caddyfile`, a configuration for Caddy (installed by the owner) that
+serves the reports folder read-only on its own port (default 8443) with automatic HTTPS (or a
+self-signed certificate on a LAN), HTTP basic authentication (a password hash created by `caddy
+hash-password`), the CSP of §6 as a header, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+no-referrer`, `frame-ancestors 'none'`, no directory listings, and no other routes. The viewer's port
+should not be one the listener records, and `driveby config check` warns if it is. Running Caddy
+under its own user with read-only access to `reports/` is described in spec 16 §2.

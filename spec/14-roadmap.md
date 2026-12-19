@@ -1,0 +1,210 @@
+# 14 — Roadmap and Backlog
+
+The build plan and the to-do list. Each item has an id (`R-NNN`), a status, and the details known so
+far. When work on an item starts, its design decisions go into `02-decisions.md` and the relevant
+spec documents; here the item is marked **In progress** or **Done**, with links. The owner's
+original wording is kept when an item comes from a request.
+
+Status values: **Idea** (captured, not designed) · **Planned** (designed, scheduled) ·
+**In progress** · **Done**.
+
+## Where we left off (updated at the end of each working session)
+**2026-12-18 (bootstrap, on `main`, D-038):** The owner gave the brief (spec 00) and asked for tmdu's
+repository shape and practices. At kick-off the owner answered eight questions: every capture level
+and every response mode is configurable per instance, with ports-and-capture and banner-with-TLS as
+the defaults (D-009, D-010); a network context so a LAN sensor is understood as one (D-011); VPS,
+container, and Raspberry Pi deployments (D-012); reports to a local folder, optional publishing, and
+an optional separate viewer (D-013); offline datasets, keyed sources, and active lookups only through
+services the senders don't control (D-014, with research in spec 10 §4); raw data kept forever within
+a disk budget, with the segment (compression) interval configurable, default 5 minutes (D-015); Rust
+with a TypeScript report UI (D-004, D-007); public and MIT (D-005, D-006). The complete spec was
+written (D-001 to D-046; Proposed decisions await the owner's review), with the repository files and
+the Claude Code setup (`CLAUDE.md`, the `ci-shipper` agent, the guard hook with marker
+`DRIVEBY_CI_AGENT=1`). The bootstrap commit is local only; the GitHub repository is still private and
+empty.
+**Next:** the owner reviews the spec, especially the Proposed decisions and Q1 to Q7. Then R-001 (at
+the owner's request: push the bootstrap commit, make the repository public, set its details and
+security settings), then R-002 (the workspace skeleton; install Node.js 24 LTS in the owner's
+account).
+Waiting on the owner: the review; the go-ahead for R-001.
+
+Earlier sessions are in [session-log.md](session-log.md). At the end of a session, the entry above
+moves there (newest first) and is replaced by the new one.
+
+---
+
+## Phase 0: Bootstrap
+
+### R-001 — Publish the repository on GitHub
+- **Status:** Planned (waiting for the owner's go-ahead).
+- **Steps:**
+  1. Add the remote (`git remote add origin https://github.com/richarddlarson/driveby.git`) and push
+     `main` (with `DRIVEBY_CI_AGENT=1`, spec 04 §CI hand-off step 6).
+  2. Make the repository public (`gh repo edit --visibility public --accept-visibility-change-consequences`),
+     set the description and topics (spec 04 §Repository protection), turn off the wiki and projects,
+     turn on discussions; merge commits only, delete merged branches automatically.
+  3. Turn on private vulnerability reporting, Dependabot alerts and security updates, and secret
+     scanning with push protection. (Rulesets wait for R-003, when CI check names exist.)
+- **Done when:** the repository is public and shows the README, license, and community files.
+
+### R-002 — Workspace skeleton and tooling
+- **Status:** Planned.
+- **Steps:**
+  1. `rust-toolchain.toml` (1.100.1; `rustfmt`, `clippy`; targets `x86_64-unknown-linux-musl` and
+     `aarch64-unknown-linux-musl`), the workspace `Cargo.toml` (members `crates/*` and `xtask`;
+     edition 2024; `publish = false`; shared lints as tmdu's D-035: `unsafe_code = "deny"` (allowed
+     only in the `sys.rs` modules named in spec 17 §3), clippy `all` and `pedantic`,
+     `unwrap_used = "deny"`), the release profile (LTO, one codegen unit, `panic = "abort"` for the
+     sensors, stripped), `deny.toml`, `clippy.toml` (the disallowed methods of spec 10 §5 and 12 §6),
+     `.cargo/config.toml` (`--remap-path-prefix`).
+  2. Empty crates per spec 05 §1 with `--version`/`--help`, and `cargo xtask gate`.
+  3. Install Node.js 24 LTS in the owner's account; scaffold `ui/` (Vite, Svelte, TypeScript, ESLint
+     with the HTML ban, Vitest) and `cargo xtask ui`; commit the first `ui/dist/`.
+  4. Add `.githooks/` only if a local hook proves useful (tmdu's installs its app; DriveBy's sensors
+     aren't run locally, so none is planned).
+- **Done when:** the gate passes locally with every crate present.
+
+### R-003 — CI and repository protection
+- **Status:** Planned.
+- **Steps:** `ci.yml` (check: format, `cargo deny`, the UI's checks and bundle comparison; test on
+  Linux x86_64 and ARM64; the musl release build), `codeql.yml`, `scorecard.yml`, `dependabot.yml`
+  entries for Cargo, npm, Docker, and Actions; then the rulesets of spec 04 with the check names.
+- **Done when:** a pull request runs every check and `main` is protected.
+
+## Phase 1: The sensors
+
+### R-004 — `driveby-record` and `driveby-config`
+- **Status:** Planned. Spec 09 §2–4, 13 §3. The event types, the JSON Schema generation, segment
+  naming and time arithmetic, the writer (rotate, rename, fsync) and the reader (bounded lines, torn
+  last line), the configuration types and validation. Fuzz targets for the reader and the
+  configuration parser.
+
+### R-005 — `driveby-listen`, silent mode
+- **Status:** Planned. Spec 06 §1–2, §5–7. TCP and UDP ports, every limit, `conn`/`dgram`/`stats`/
+  `limits` events, shutdown. Integration tests with the hostile-traffic corpus and the flood tests
+  (spec 18 §4–5).
+
+### R-006 — Banner mode and TLS termination
+- **Status:** Planned. Spec 06 §3–4. Presets, framing-driven replies, TLS auto-detection with raw
+  handshake capture, `rustls` termination, the self-signed certificate from `driveby init`.
+
+### R-007 — Hardening and systemd units
+- **Status:** Planned. Spec 17 §3, 16 §2. `driveby-harden` (capabilities, `no_new_privs`, rlimits,
+  Landlock, seccomp allowlists per program), the units and their sandboxing, tests that prove the
+  sandbox (an attempt to `execve` or `connect` from a hardened test process fails).
+
+### R-008 — `driveby-capture`
+- **Status:** Planned. Spec 07 §2. `AF_PACKET`, the BPF filter builder and its tests, the pcapng
+  writer, kernel drop statistics.
+
+### R-009 — All-ports mode and `driveby firewall`
+- **Status:** Planned. Spec 07 §3. The nftables table, `SO_ORIGINAL_DST`, the lock-out guard.
+
+## Phase 2: The reporter
+
+### R-010 — `driveby` command skeleton: init, config, status, dump
+- **Status:** Planned. Spec 13 §2.
+
+### R-011 — Sealing, summaries, and rollups
+- **Status:** Planned. Spec 09 §5–6. Includes the HyperLogLog and top-K types with property tests.
+
+### R-012 — Parsers and protocol identification
+- **Status:** Planned. Spec 11 §2–5. HTTP, TLS and JA4, SSH and HASSH, pcapng and packet headers, the
+  identifiers, payload extraction; a fuzz target each; JA4 and HASSH checked against the reference
+  implementations' published test vectors.
+
+### R-013 — Feeds and offline enrichment
+- **Status:** Planned. Spec 10 §2, §5. The feed catalog, `egress`, MMDB and range lookups, the
+  license and attribution data for each feed (spec 15 §3).
+
+### R-014 — Rule pack, classification, and novelty
+- **Status:** Planned. Spec 11 §6–7. The rule format and its YAML parser (a decision), the first rule
+  pack (every category), Nuclei and KEV mapping, first-seen sets, burst detection,
+  `driveby rules coverage`.
+
+### R-015 — The report UI
+- **Status:** Planned. Spec 12 §3, §5–6. Every section, the request viewer, filters, the CSP settled
+  with the browser tests, the safety test.
+
+### R-016 — Report periods, the index, and scheduling
+- **Status:** Planned. Spec 12 §2, §4; 13 §2. Run, calendar, rolling, and custom reports; the
+  index; the timers; `driveby run`'s lock.
+
+### R-017 — Publishing and the viewer
+- **Status:** Planned. Spec 12 §7–8. rsync and git first, then S3; the Caddyfile.
+
+### R-018 — Retention, the disk budget, and reprocessing
+- **Status:** Planned. Spec 09 §7, §6.
+
+### R-019 — LAN context
+- **Status:** Planned. Spec 07 §5, 11 §8. The owner: "the reporting portion of the app would know
+  that this is inside a LAN and would then be able to further characterize traffic with that context
+  in mind."
+
+## Phase 3: Release
+
+### R-020 — Fuzzing in CI (ClusterFuzzLite)
+- **Status:** Planned. Spec 18 §3. Fuzz targets are written with each parser (R-004, R-012); this
+  item runs them on every pull request (short) and in a nightly batch, as tmdu does.
+
+### R-021 — `.deb` packages and tarballs
+- **Status:** Planned. Spec 16 §1–2. The users, folders, units, and the config template; `amd64` and
+  `arm64`.
+
+### R-022 — Container image and compose file
+- **Status:** Planned. Spec 16 §3.
+
+### R-023 — Release pipeline and the first beta
+- **Status:** Planned. Spec 16 §5–6. Tag-triggered builds, `SHA256SUMS`, attestations, SBOM, GHCR
+  image, a draft release whose notes come from the CHANGELOG (as tmdu's D-082).
+
+### R-024 — Raspberry Pi and small-VPS validation
+- **Status:** Planned. Spec 19. Measure the targets on a Raspberry Pi 4 and a 1 vCPU / 512 MiB VPS.
+
+## Phase 4: Depth
+
+### R-025 — `driveby-emulate`
+- **Status:** Idea (Q3). Spec 08.
+
+### R-026 — Keyed sources
+- **Status:** Planned. Spec 10 §3. MaxMind, IPinfo, GreyNoise, AbuseIPDB, abuse.ch; later
+  VirusTotal and Spur.
+
+### R-027 — Active lookups
+- **Status:** Planned. Spec 10 §4. RDAP (on by default), Team Cymru, Shodan InternetDB; the DNS
+  client decision.
+
+### R-028 — Suricata as an offline analyzer
+- **Status:** Idea. D-031.
+
+### R-029 — Report comparisons and trends
+- **Status:** Idea. Comparing any two periods side by side; long-term trends per source type and
+  category on the all-time report.
+
+## Backlog (ideas)
+
+### R-030 — Alerts
+- **Status:** Idea. Notify (email, ntfy, a webhook) when something new and severe appears. Out of
+  scope for 1.0.
+
+### R-031 — Several sensors in one report
+- **Status:** Idea. Pull other sensors' summaries (rsync) and report across them; the folder schema
+  already names each sensor (D-017).
+
+### R-032 — Project website with a demo report
+- **Status:** Idea (Q7).
+
+### R-033 — Blocklist export
+- **Status:** Idea. Export the period's malicious sources as a plain list or nftables set for other
+  machines to use.
+
+### R-034 — AI-written narrative
+- **Status:** Idea. An optional narrative from a language model, given only the summary's numbers
+  (never raw traffic, which could carry prompt injection); D-041 keeps the template narrative as
+  the default.
+
+### R-035 — Sharing with the community
+- **Status:** Idea (Q2). Opt-in submission to DShield, AbuseIPDB, or GreyNoise.
+
+### R-036 — Reverse DNS
+- **Status:** Idea (Q1).

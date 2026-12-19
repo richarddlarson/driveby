@@ -1,0 +1,47 @@
+# Build output
+/target/
+**/target/
+
+# Report UI dependencies (ui/dist/ IS committed, D-022)
+node_modules/
+/ui/.vite/
+/ui/test-results/
+/ui/playwright-report/
+
+# Local data, captured traffic, generated reports, and keys: never committed (spec 04)
+/data/
+/var/
+*.pcap
+*.pcapng
+*.jsonl.zst
+*.part
+/reports/
+/keys/
+*.key
+*.pem
+
+# Release staging (cargo xtask dist)
+/dist/
+
+# Snapshot review leftovers (insta)
+*.snap.new
+*.pending-snap
+
+# Fuzzing artifacts
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/coverage/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Logs
+*.log
+
+# Claude Code local state (agent worktrees, personal settings)
+.claude/worktrees/
+.claude/settings.local.json

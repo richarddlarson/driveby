@@ -1,0 +1,7 @@
+# LF everywhere in the repository.
+* text=auto eol=lf
+*.png binary
+*.pcapng binary
+*.zst binary
+# The built report UI is generated (D-022): hide it from diffs and language statistics.
+/ui/dist/** linguist-generated=true -diff

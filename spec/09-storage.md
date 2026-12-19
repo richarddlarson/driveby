@@ -1,0 +1,171 @@
+# 09 — Storage: Records, the Folder Schema, Segments, and Summaries
+
+Decisions: D-015 (retention, segment length), D-016 (record format), D-017 (folder schema), D-018
+(sealing), D-019 (summaries), D-040 (time).
+
+## 1. The data folder
+Everything lives under `[storage] data_dir` (default `/var/lib/driveby`):
+
+```
+/var/lib/driveby/
+├── raw/<sensor>/YYYY/MM/DD/HH/        # segments, written by the sensors (§3)
+├── summary/<sensor>/YYYY/MM/DD/HH/    # one summary per segment (§6)
+├── rollup/<sensor>/
+│   ├── hour/YYYY/MM/DD/HH.json.zst    # UTC hours
+│   ├── day/YYYY/MM/DD.json.zst        # days in the report time zone
+│   └── month/YYYY/MM.json.zst         # months in the report time zone
+├── state/                             # run lock, last run, first-seen sets, seal log
+├── feeds/<feed>/<version>/            # downloaded datasets (spec 10 §2)
+├── cache/                             # lookup caches (spec 10 §4)
+└── reports/                           # default report output (spec 12 §4)
+```
+
+`<sensor>` is `[sensor] id` (default: the host name, reduced to `[a-z0-9-]`, at most 32
+characters). Ownership and modes: spec 05 §2.
+
+## 2. The record format (D-016)
+Listener and emulator segments are **JSON Lines** (UTF-8, one object per line, `\n` endings, each
+line at most 1 MiB; a reader skips longer lines and counts them). Every event has:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `v` | integer | record schema version (major), starting at `1` |
+| `t` | string | event type: `conn`, `dgram`, `sensor`, `stats`, `limits` |
+| `ts` | integer | event time, microseconds since the Unix epoch, UTC |
+| `seq` | integer | sequence number within the segment file, from 0 |
+
+A `conn` event (one per TCP connection, written when it ends) adds:
+
+```json
+{"v":1,"t":"conn","ts":1797603312480113,"seq":17,
+ "id":"5f0c3e8a9b1d4c2e8f7a6b5c4d3e2f10",
+ "start":1797603310112004,"end":1797603312480113,
+ "src":"203.0.113.45","sport":51234,"dst":"198.51.100.7","dport":443,"orig_dport":null,
+ "mode":"banner","preset":"https",
+ "tls":{"hello":"FgMBAgAB…","hello_len":517,"established":true,"version":"TLSv1_3",
+        "cipher":"TLS13_AES_128_GCM_SHA256","alpn":"http/1.1","sni":"198.51.100.7","error":null},
+ "rx":"R0VUIC8uZW52IEhUVFAvMS4xDQpIb3N0OiAxOTguNTEuMTAwLjcNCg0K","rx_len":44,"rx_truncated":false,
+ "rx_omitted":null,
+ "chunks":[[1204,44]],
+ "tx_len":75,"replies":1,
+ "close":"peer_closed"}
+```
+
+- `rx` is the received application bytes (decrypted, for TLS) as standard base64; `tls.hello` is
+  the raw bytes received during the TLS handshake. `chunks` lists `[milliseconds since start,
+  length]` per read. Addresses are text (`::ffff:`-mapped IPv4 is written as plain IPv4).
+- A `dgram` event: `src`, `sport`, `dst`, `dport`, `data` (base64, up to `udp_keep`), `len` (true
+  length), `truncated`.
+- `sensor` events: `kind` (`start`, `stop`), `program`, `version`, `config_sha256`, `capture_level`,
+  `ports` (port, protocol, mode, preset).
+- `stats` (each minute) and `limits` (per source per minute with drops): counters as named in spec
+  06 §5.
+
+Capture segments are **pcapng** (link type Ethernet or Linux cooked capture v2, `snaplen` recorded in
+the interface description block), and `capture-stats` segments are JSON Lines with `t = "stats"`.
+
+**Versioning.** Within a major version, fields are only ever added. Readers reject unknown fields,
+so a reader must be at least as new as the writer; that always holds, because the sensors and the
+reporter ship together. A breaking change bumps `v`, and the reporter keeps reading every older
+major version. The JSON Schema for each version is generated from the Rust types into
+`crates/record/schema/v1.json` and checked in CI.
+
+## 3. The folder schema (D-017)
+A segment file's path is:
+
+```
+raw/<sensor>/<YYYY>/<MM>/<DD>/<HH>/<YYYYMMDD>T<HHMM>Z_<length>_<source>.<ext>[.part|.zst]
+```
+
+for example `raw/vps1/2026/12/18/14/20261218T1415Z_5m_listen.jsonl.zst`, where the time is the
+segment's UTC start, `<length>` is `1m`, `5m`, `10m`, `15m`, `30m`, or `60m`, `<source>` is
+`listen`, `capture`, `capture-stats`, or `emulate`, and the suffix shows the state: `.part` (being
+written), none (closed), `.zst` (sealed). Names are built only from the clock and fixed words, never
+from traffic data (D-039). Summaries follow the same pattern
+(`summary/<sensor>/…/<YYYYMMDD>T<HHMM>Z_<length>.summary.json.zst`).
+
+Any period can be found from the path alone: a report for 2026-12-18 14:00–16:00 UTC reads the hour
+folders `…/18/14/` and `…/18/15/`.
+
+## 4. Segments
+- A segment is `[start, start + length)` with `start` a multiple of `length` since midnight UTC
+  (D-015). Each sensor writes one file per segment per source.
+- A sensor opens `….part` when its first event in the segment arrives (an idle segment has no file;
+  the `stats` event each minute guarantees a file whenever the sensor ran), flushes at least once a
+  second, and at the boundary closes, `fsync`s, and renames it. Open `.part` files older than two
+  segment lengths are left by a crash; `driveby seal` closes them as they are (the reader skips a
+  torn last line) and records that they were recovered.
+- A connection is written to the segment in which it **ends**. The reporter assigns each event to
+  the segment containing its `start` (for `conn`) or `ts` (others), so a long connection that
+  crosses a boundary is counted where it began; summaries for a segment are therefore built only
+  once the **next** segment has also closed (connections last at most `total_timeout`, which must be
+  shorter than one segment; `config check` enforces it).
+- **Changing the segment length** takes effect at the next boundary that both lengths share. Files
+  carry their length, so periods are read correctly across the change; the shortest report period is
+  the longest segment length in it.
+
+## 5. Sealing (D-018)
+`driveby seal` (the first step of `driveby run`) takes every closed, unsealed segment and:
+1. compresses it with zstd (level 9, a frame checksum, long-distance matching off so a Raspberry Pi
+   can decompress it in little memory);
+2. decompresses the result and compares it with the original byte for byte;
+3. records the file's name, size, and SHA-256 (of the compressed file) in the seal log
+   (`state/seal/<YYYY>/<MM>.jsonl`) and in the segment's summary;
+4. renames the compressed file into place and deletes the original.
+
+Any failure leaves the original in place and is reported by `driveby status`. A sealed file whose
+hash no longer matches the seal log is reported as tampered (spec 05 §2).
+
+## 6. Summaries and rollups (D-019)
+A **summary** is everything a report needs about one segment, enriched and classified once:
+- **meta:** sensor, segment, record schema versions read, DriveBy version, rule pack version, the
+  version of every feed used, the sealed files and their hashes, parse errors and recovered files.
+- **totals:** connections, datagrams, packets, bytes, distinct sources (a HyperLogLog sketch,
+  precision 14, about 0.8 % error), SYN-only scans.
+- **series:** per-minute counts by category, by protocol, and by port group.
+- **dimensions:** for each dimension (source address, ASN, country, city, source type, destination
+  port, detected protocol, category, rule, CVE, HTTP method, path, host, user-agent and its family,
+  TLS JA4 and SNI, SSH client and HASSH, TCP/IP OS guess, credentials, payload hash, URLs found in
+  payloads, LAN host), a table of key → count, bytes, first and last time, and a distinct-sources
+  sketch. Each table keeps its top `K` keys (default 5,000 per segment, 50,000 per rollup) and adds
+  the rest to an `other` row, so totals stay exact and the long tail is bounded.
+- **sources:** for the top `N` source addresses (default 2,000), the enrichment snapshot (location,
+  network, types, list memberships as of sealing time), ports touched, categories, and counts.
+- **samples:** up to 20 complete, decoded records per category and per rule (chosen to differ by
+  source), so a report can show real examples even after the raw data is pruned.
+- **novelty:** keys seen for the first time on this sensor (spec 11 §7).
+- **health:** sensor uptime and gaps, every drop counter, kernel capture drops.
+
+A **rollup** merges summaries: counts add, first and last times take the minimum and maximum,
+sketches merge, top-K tables merge and truncate, samples are re-chosen. Hour rollups (UTC hours) are
+built when an hour's last summary exists; day and month rollups use the report time zone (D-040)
+and are rebuilt if the time zone changes. A report reads the largest rollups that fit its period and
+summaries for the edges.
+
+**Reprocessing.** `driveby reprocess --from … --to …` rebuilds summaries and rollups for a period
+from raw data with the current feeds and rules (for example after adding a key for a better geo
+database), and regenerates the affected reports. Where raw data was pruned, the old summaries stay.
+
+## 7. Retention and the disk budget (D-015)
+- `[retention] raw = "forever"` (default) or a duration such as `"400d"`.
+- `[retention] soft_limit` (default `80%` of the data folder's filesystem, or a size such as
+  `"200GiB"`): above it, `driveby status`, the reports' health panel, and the log warn.
+- `[retention] hard_limit` (default `90%`): above it, `driveby prune` deletes the oldest sealed raw
+  hours until usage is below the soft limit. Summaries and rollups are never pruned automatically
+  (they are small: about 1 % of raw).
+- `[retention] run_reports = "14d"`: run reports (spec 12 §2) older than this are deleted; they can
+  be regenerated from summaries. Calendar, rolling, and custom reports are kept.
+- The sensors' own `min_free_disk` guard (spec 06 §5) is the last line: it keeps them recording
+  metadata even if pruning falls behind.
+
+## 8. Reading data by hand
+Everything is readable with standard tools:
+
+```sh
+zstdcat raw/vps1/2026/12/18/14/*_listen.jsonl.zst | jq -c 'select(.t=="conn") | {src, dport, close}'
+zstdcat raw/vps1/2026/12/18/14/*_capture.pcapng.zst | tshark -r - -c 20
+driveby dump --from 2026-12-18T14:00Z --last 15m --decode    # decoded, escaped, safe for a terminal
+```
+
+Raw files contain hostile bytes: `driveby dump` is the safe way to look at them in a terminal
+(D-039).

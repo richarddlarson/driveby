@@ -1,0 +1,599 @@
+# 02 — Decision Log
+
+One entry per decision, numbered `D-NNN`, newest at the bottom. Entries are never deleted. When a later
+decision overrides one, the earlier entry is marked **Superseded by D-xxx**.
+
+Status values: **Accepted** (the owner chose it, or it follows directly from the brief) ·
+**Proposed** (the assistant chose a sensible default; the owner may change it) · **Superseded by
+D-xxx**.
+
+Template:
+
+```
+## D-NNN — Title
+- Date: YYYY-MM-DD
+- Status: Accepted | Proposed | Superseded by D-xxx
+- Decision: what was decided
+- Why: the reasoning and the alternatives considered
+```
+
+---
+
+## Index
+
+<!-- index:start -->
+- [D-001](#d-001--project-name-location-and-version-control) Project name, location, and version control
+- [D-002](#d-002--the-spec-folder-is-the-source-of-truth) The spec folder is the source of truth
+- [D-003](#d-003--linux-only-x86_64-and-arm64) Linux only, x86_64 and ARM64
+- [D-004](#d-004--rust-with-a-pinned-toolchain-for-every-program) Rust, with a pinned toolchain, for every program
+- [D-005](#d-005--public-github-repository-and-commit-identity) Public GitHub repository and commit identity
+- [D-006](#d-006--mit-license-permissive-code-data-downloaded-at-runtime) MIT license, permissive code, data downloaded at runtime
+- [D-007](#d-007--a-monorepo-a-cargo-workspace-and-a-typescript-report-ui) A monorepo: a Cargo workspace and a TypeScript report UI
+- [D-008](#d-008--the-sensors-only-record) The sensors only record
+- [D-009](#d-009--capture-levels-configurable-ports-and-capture-by-default) Capture levels, configurable; ports and capture by default
+- [D-010](#d-010--response-modes-per-port-banner-by-default-never-answer-udp) Response modes per port; banner by default; never answer UDP
+- [D-011](#d-011--network-context-internet-forwarded-or-lan) Network context: internet, forwarded, or LAN
+- [D-012](#d-012--deployments-vps-container-home-server-and-raspberry-pi) Deployments: VPS, container, home server, and Raspberry Pi
+- [D-013](#d-013--report-destinations-local-folder-publishing-and-a-separate-viewer) Report destinations: local folder, publishing, and a separate viewer
+- [D-014](#d-014--enrichment-sources-offline-first-keyed-and-active-only-through-neutral-services) Enrichment sources: offline first; keyed and active only through neutral services
+- [D-015](#d-015--keep-raw-data-forever-within-a-disk-budget-segment-length-configurable) Keep raw data forever within a disk budget; segment length configurable
+- [D-016](#d-016--record-format-json-lines-with-the-raw-bytes) Record format: JSON Lines with the raw bytes
+- [D-017](#d-017--the-folder-schema) The folder schema
+- [D-018](#d-018--sealing-and-compression-happen-in-the-reporter) Sealing and compression happen in the reporter
+- [D-019](#d-019--summaries-enriched-once-mergeable-rebuildable) Summaries: enriched once, mergeable, rebuildable
+- [D-020](#d-020--report-periods) Report periods
+- [D-021](#d-021--reports-are-static-offline-and-safe) Reports are static, offline, and safe
+- [D-022](#d-022--report-ui-typescript-svelte-echarts-vite-built-bundle-committed) Report UI: TypeScript, Svelte, ECharts, Vite; built bundle committed
+- [D-023](#d-023--listener-internals-tokio-rustls-and-hard-limits) Listener internals: tokio, rustls, and hard limits
+- [D-024](#d-024--packet-capture-af_packet-a-kernel-filter-pcapng-no-parsing) Packet capture: AF_PACKET, a kernel filter, pcapng, no parsing
+- [D-025](#d-025--all-ports-mode-nftables-redirect-and-so_original_dst) All-ports mode: nftables redirect and `SO_ORIGINAL_DST`
+- [D-026](#d-026--emulation-runs-in-its-own-process) Emulation runs in its own process
+- [D-027](#d-027--process-hardening-in-depth) Process hardening in depth
+- [D-028](#d-028--egress-control-in-the-reporter) Egress control in the reporter
+- [D-029](#d-029--one-toml-configuration-file-strictly-parsed) One TOML configuration file, strictly parsed
+- [D-030](#d-030--classification-the-projects-rule-pack-plus-open-datasets) Classification: the project's rule pack plus open datasets
+- [D-031](#d-031--suricata-as-an-optional-offline-analyzer) Suricata as an optional offline analyzer
+- [D-032](#d-032--scheduling-a-systemd-timer-runs-driveby-run) Scheduling: a systemd timer runs `driveby run`
+- [D-033](#d-033--supply-chain-and-repository-protection) Supply-chain and repository protection
+- [D-034](#d-034--development-process) Development process
+- [D-035](#d-035--developer-tasks-in-cargo-xtask) Developer tasks in `cargo xtask`
+- [D-036](#d-036--test-strategy) Test strategy
+- [D-037](#d-037--release-artifacts-and-versioning) Release artifacts and versioning
+- [D-038](#d-038--bootstrap-the-first-commit-goes-directly-to-main) Bootstrap: the first commit goes directly to `main`
+- [D-039](#d-039--traffic-data-is-never-interpreted-as-code-or-markup) Traffic data is never interpreted as code or markup
+- [D-040](#d-040--time-utc-on-disk-a-chosen-time-zone-in-reports) Time: UTC on disk, a chosen time zone in reports
+- [D-041](#d-041--the-reports-narrative-is-built-from-templates) The report's narrative is built from templates
+- [D-042](#d-042--default-ports-and-banners) Default ports and banners
+- [D-043](#d-043--the-viewer-is-caddy-not-driveby-code) The viewer is Caddy, not DriveBy code
+- [D-044](#d-044--nodejs-pinned-for-building-the-report-ui-only) Node.js pinned, for building the report UI only
+- [D-045](#d-045--initial-dependency-set) Initial dependency set
+- [D-046](#d-046--two-users-sensors-write-raw-data-only) Two users: sensors write raw data only
+<!-- index:end -->
+
+---
+
+## D-001 — Project name, location, and version control
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: The project is **DriveBy** (capital D and B in prose); its programs and packages are
+  lowercase: `driveby` (the reporter and administration command), `driveby-listen`,
+  `driveby-capture`, and `driveby-emulate`. The files live in `~/dev/proj/driveby`, a git
+  repository with `main` as the default branch. The workspace's crates are never published to
+  crates.io (`publish = false`), so the crates.io name `driveby` (taken on 2026-12-18 by an
+  unrelated "debug counter" crate) doesn't matter.
+- Why: The owner named it in the brief. DriveBy is distributed as packages and a container image
+  (D-037), not as a library.
+
+## D-002 — The spec folder is the source of truth
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: `/spec` holds every decision, in Markdown, organized as in `spec/README.md`, following
+  the patterns of the owner's tmdu project: provenance, requirements, decision log, open questions,
+  process, topic documents, roadmap with "Where we left off", and a session log. Code and spec
+  change in the same commit.
+- Why: The owner asked for spec-based design using "all the patterns and practices" of tmdu as the
+  template for the repository's shape.
+
+## D-003 — Linux only, x86_64 and ARM64
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: DriveBy runs on Linux 5.10 or later on x86_64 and ARM64 (aarch64). Tested
+  distributions: Debian 12 and 13, Ubuntu 22.04 and 24.04, and 64-bit Raspberry Pi OS (Bookworm or
+  later). Landlock (Linux 5.13+) is used when the kernel has it; on older kernels the sensors log a
+  warning and rely on the other layers (D-027). 32-bit ARM is not supported for now (Q5).
+- Why: The brief asks for a Linux-compatible stack; the owner chose VPS, container, and Raspberry Pi
+  deployments (D-012). 5.10 is the oldest long-term kernel still widely deployed.
+
+## D-004 — Rust, with a pinned toolchain, for every program
+- Date: 2026-12-18
+- Status: Accepted (the owner chose Rust for the reporter; the sensors follow the brief)
+- Decision: All four programs are written in Rust, in one Cargo workspace, with the toolchain pinned
+  in `rust-toolchain.toml` (1.100.1, the version tmdu uses; moved forward by its own commit after
+  the gate passes). Edition 2024.
+- Why: The brief asks for the stack "known to be the most secure from known vulnerabilities" that
+  protects against bad inputs and RCEs. Rust gives memory safety without a garbage collector or a
+  runtime to install, so whole classes of remote-code-execution bugs (buffer overflows,
+  use-after-free) can't happen in safe code. Go was the alternative (also memory-safe); Rust matches
+  tmdu's tooling and gives smaller, static binaries. For the reporter the owner chose "Rust +
+  TypeScript UI" over Python and Go.
+
+## D-005 — Public GitHub repository and commit identity
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: The repository is `https://github.com/richarddlarson/driveby`, remote `origin`, branch
+  `main`. It was created private and empty by the owner; it becomes **public** when R-001 publishes
+  it. Commits use the owner's GitHub no-reply address
+  (`49679068+richarddlarson@users.noreply.github.com`), set in the repository's git config, so no
+  personal email appears in public history.
+- Why: The owner chose "Public, MIT" at kick-off. The identity follows tmdu (its D-005).
+
+## D-006 — MIT license, permissive code, data downloaded at runtime
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: DriveBy is MIT-licensed. Code compiled or bundled into DriveBy (Rust crates, npm
+  packages in the report UI) must be permissively licensed (the list in spec 15 §2, enforced by
+  `cargo deny` and a license check of the UI's dependencies). Datasets and rule sets under other
+  licenses (CC BY-SA, GPL rule sets, vendor terms) are **never bundled**: the reporter downloads
+  them on the user's machine, and the reports credit each source as its license asks (spec 15 §3).
+- Why: The owner chose MIT. Downloading data at runtime keeps the distributed project MIT-clean
+  while letting each user use every free source.
+
+## D-007 — A monorepo: a Cargo workspace and a TypeScript report UI
+- Date: 2026-12-18
+- Status: Accepted (structure: the owner's brief and choice; the layout: Proposed)
+- Decision: One repository holds every part: the Cargo workspace under `crates/` (one crate per
+  program plus shared libraries, spec 05 §1), the report UI under `ui/` (a TypeScript app built into
+  static assets), the classification rule pack under `rules/`, deployment files under `deploy/`,
+  developer tasks in `xtask/`, fuzz targets in `fuzz/`, and the spec.
+- Why: The brief asks to "consider making this a monorepo to handle both parts as separate apps".
+  The sensors and the reporter share the record format (one crate), so a format change is one
+  commit with its tests. The UI is the one place a second language pays off: modern interactive
+  charts and maps are a TypeScript strength.
+
+## D-008 — The sensors only record
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: The internet-facing programs accept traffic, record it, and, in banner mode, send fixed
+  bytes. They do **not** parse protocols (beyond what TLS termination requires, done by `rustls`),
+  enrich, classify, compress, prune, serve reports, resolve names, or open outbound connections.
+  Everything else is the reporter's job, in a separate process with no listening sockets.
+- Why: The brief: "the internet-facing portion of the app that opens the port(s) and writes the logs
+  should do nothing more than that." The less code that touches hostile input in the exposed
+  process, the less there is to exploit.
+
+## D-009 — Capture levels, configurable; ports and capture by default
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: Each instance chooses one capture level (spec 07 §1):
+  `ports-and-capture` (**default**): the listener on the configured ports plus the passive packet
+  capture process, which can be turned off on its own; `ports-only`: the listener alone;
+  `all-ports-and-capture`: every TCP port (except excluded administration ports) is redirected to
+  the listener by an nftables rule, plus capture.
+- Why: The owner: "the answer is all 3, but with the options to configure what levels of monitoring
+  are available on any given instance. Option 1 should be the default settings." and "allow the
+  separate minimal capture process to be enabled or disabled via configuration. Often this app will
+  be running behind a firewall with port-forwarding enabled for specific ports, and in that case the
+  secondary process on all ports won't be useful."
+
+## D-010 — Response modes per port; banner by default; never answer UDP
+- Date: 2026-12-18
+- Status: Accepted (the modes and the default); Proposed (never answering UDP)
+- Decision: Each port has a response mode (spec 06 §3): `banner` (**default**): fixed, configured
+  bytes only (a banner sent if the client stays silent, a fixed reply after a request), and TLS
+  handshakes completed with a self-signed certificate so the request inside is recorded; `silent`:
+  never sends a byte; `emulate`: the port belongs to `driveby-emulate` (D-026, spec 08). Whatever
+  the mode, **UDP is never answered**: datagrams are recorded only.
+- Why: The owner: "all three options should be available, via configuration, with option 1 being
+  the default." UDP source addresses are trivially spoofed, so any UDP reply could be aimed at a
+  victim, making the honeypot a reflection-attack amplifier.
+
+## D-011 — Network context: internet, forwarded, or LAN
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: Each instance declares its network context (spec 07 §5): `internet` (a public address
+  on the machine), `forwarded` (behind a router or firewall that forwards chosen ports), or `lan`
+  (inside a network perimeter, watching local traffic), with the LAN's address ranges and optional
+  names for known hosts. The reporter interprets the traffic with that context (spec 11 §8).
+- Why: The owner: "Sometimes this app will be run completely inside a firewall perimiter and will
+  be used to report on the LAN-based actvity as well, so in that case option 1 or 3 makes full sense
+  and the reporting portion of the app would know that this is inside a LAN and would then be able
+  to further characterize traffic with that context in mind."
+
+## D-012 — Deployments: VPS, container, home server, and Raspberry Pi
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: Supported deployments: a Linux VPS with systemd units hardened per D-027; an OCI
+  container image (Docker, Podman) with a compose file; a home server or Raspberry Pi (ARM64)
+  behind a router with forwarded ports. Details in spec 16.
+- Why: The owner chose all three at kick-off.
+
+## D-013 — Report destinations: local folder, publishing, and a separate viewer
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: Reports are always written to a local folder. Optionally, after each run they are
+  published to a static host (rsync over SSH, a git repository such as GitHub Pages, or
+  S3-compatible storage), and optionally served on the box by a separate viewer that is never part
+  of a sensor process (D-043). Spec 12 §7–8.
+- Why: The owner chose all three options.
+
+## D-014 — Enrichment sources: offline first; keyed and active only through neutral services
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: The reporter uses three kinds of sources (spec 10):
+  1. **Free offline datasets** (default, no account): downloaded on a schedule and looked up
+     locally, so lookups never leave the box.
+  2. **Free sources that need a key** (MaxMind GeoLite2, IPinfo Lite, AbuseIPDB, GreyNoise
+     Community, abuse.ch), each used only when the owner adds its key.
+  3. **Active lookups**, only through services the senders of the traffic don't control: RDAP at
+     the five regional internet registries, Team Cymru's IP-to-ASN DNS service, and reputation APIs
+     of established third parties. Never anything that reaches infrastructure the traffic names or
+     controls (D-028).
+  Reverse DNS (PTR) lookups are not done until Q1 is answered.
+- Why: The owner chose the first two and, for active lookups: "If available, active lookups using
+  source tools that the original senders don't control, such as public DNS services, known-safe
+  WHOIS services, etc. Do some research to see what other security tools may use if possible. We
+  definitely do not want to be reaching out to any domains, IP addresses, or other services that the
+  traffic itself may control." The research (2026-12-18) is in spec 10 §4: honeypot operators
+  commonly use RIR RDAP/WHOIS, Team Cymru IP-to-ASN, GreyNoise, AbuseIPDB, Shodan InternetDB,
+  URLhaus and ThreatFox, and VirusTotal for file hashes. A PTR query, even through a public
+  resolver, is answered by the reverse zone's own name servers, which the sender's network often
+  runs; that is why it waits for the owner (Q1).
+
+## D-015 — Keep raw data forever within a disk budget; segment length configurable
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: Raw records are kept forever by default, in segments compressed once they close. Each
+  connection's received bytes are capped (default 64 KiB; the true total is still recorded). A soft
+  disk budget warns; at the hard limit the reporter deletes the oldest raw segments and keeps their
+  summaries. The **segment length** is configurable: 1, 5 (**default**), 10, 15, 30, or 60 minutes
+  (divisors of an hour, so segments align to clock time). The shortest report is one segment.
+- Why: The owner chose "Forever, with a disk budget", adding: "allow the user to decide at what
+  interval to compress, default of 5 minutes should be fine." Keeping raw data lets history be
+  re-analyzed with newer datasets (N-5).
+
+## D-016 — Record format: JSON Lines with the raw bytes
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The listener and emulator write **JSON Lines**: one JSON object per event, with a
+  schema version, an event type, and the raw received bytes in base64 (spec 09 §2). The capture
+  process writes **pcapng** (D-024). The record format lives in the `driveby-record` crate, used by
+  every writer and reader. Unknown fields are rejected by readers of the same major schema
+  version; schema changes are additive within a major version.
+- Why: JSON Lines is append-only, crash-tolerant (a torn last line is detected and skipped),
+  readable with standard tools (`jq`, `zstdcat`), and trivial to write correctly. Base64 keeps raw
+  bytes exact without any escaping questions. Alternatives: a binary format (smaller, but opaque
+  and with more code in the sensor), SQLite (a C library and a write lock in the exposed process).
+
+## D-017 — The folder schema
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: All data lives under one data folder (default `/var/lib/driveby`), partitioned by sensor
+  and UTC time: `raw/<sensor>/<YYYY>/<MM>/<DD>/<HH>/<start>_<length>_<source>.<ext>`, with
+  summaries, rollups, state, feeds, and reports beside it (spec 09 §3). Every file's name carries
+  its start time and length, so a mix of segment lengths (after the owner changes the setting) is
+  read correctly.
+- Why: The brief asks for "a folder schema that allows for the reports to be generated at different
+  time intervals from 5 minutes on up to the total time". Partitioning by hour makes any window a
+  cheap directory walk, keeps folders small, and makes pruning, backup, and rsync simple. The sensor
+  name in the path makes combining sensors (R-031) a copy.
+
+## D-018 — Sealing and compression happen in the reporter
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: A sensor writes each segment to a `.part` file and renames it when the segment closes.
+  The reporter (`driveby seal`) compresses closed segments with zstd (level 9), checks the
+  compressed copy reads back identically, then deletes the uncompressed file (spec 09 §5).
+- Why: D-008 keeps compression (and its C library) out of the exposed process. Renaming on close
+  gives a crash-safe "this file is complete" signal without locks.
+
+## D-019 — Summaries: enriched once, mergeable, rebuildable
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The reporter turns each sealed segment into a **summary**: enriched with the datasets
+  current at sealing time, classified, and reduced to mergeable counters (counts by dimension with
+  a bounded top-K, HyperLogLog distinct counts, per-minute time series, and a bounded sample of full
+  records per category). Hour, day, and month **rollups** merge summaries, so a report over all time
+  reads a few hundred files, not millions of records. `driveby reprocess` rebuilds summaries from raw
+  data with current datasets and rules (spec 09 §6).
+- Why: Enriching at sealing time records what an address was at the time (owners and locations
+  change). Mergeable summaries make any report period cheap, including on a Raspberry Pi.
+
+## D-020 — Report periods
+- Date: 2026-12-18
+- Status: Proposed (the brief's increments are Accepted)
+- Decision: Four kinds of report (spec 12 §2): **run** reports (the time since the last run; by
+  default every segment), **calendar** reports (closed periods aligned to the report time zone:
+  15 and 30 minutes, 1, 2, 3, 4, 6, and 12 hours, day, ISO week, month, quarter, and year; which
+  ones are generated is configurable, default hour, day, week, month, and year), **rolling**
+  reports (the last 1 hour, 24 hours, 7 days, 30 days, and all time, rebuilt every run), and
+  **custom** reports for any span on request (`driveby report --from --to`, or `--last 3d`).
+- Why: The brief: "during the time since the last report", "from 5 minutes on up to the total time
+  the data has been collected", "in logical increments (5, 15, 30 minutes, N hours, N days, N
+  weeks, or N months. etc.)".
+
+## D-021 — Reports are static, offline, and safe
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Each report is one HTML file with its data embedded as JSON in a non-executing
+  `<script type="application/json">` element (with `<`, `>`, `&`, U+2028, and U+2029 escaped), and
+  the app's script and styles in a shared, content-hashed `assets/` folder. No report ever loads
+  anything from the internet: no CDNs, web fonts, map tiles, or analytics. A strict Content
+  Security Policy forbids inline script, `eval`, and every remote source. `driveby report
+  --standalone` inlines the assets into one file for sharing (spec 12 §6).
+- Why: The brief asks for static HTML reports. Reports display attacker-controlled text, so they
+  must be immune to cross-site scripting; working from `file://` and any static host keeps them
+  simple and private. Shared assets keep thousands of reports small.
+
+## D-022 — Report UI: TypeScript, Svelte, ECharts, Vite; built bundle committed
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The report UI is a TypeScript app built with Vite, using Svelte 5 (MIT) for the
+  interface and Apache ECharts (Apache-2.0) for charts and the world map, with country shapes from
+  Natural Earth (public domain). Svelte's `{@html}` is forbidden by a lint rule. The built bundle
+  (`ui/dist/`) is committed, and the reporter embeds it in its binary, so building DriveBy needs no
+  Node.js; CI rebuilds it and fails if the committed bundle differs (spec 12 §5, 16 §5).
+- Why: The owner asked for reports with "all the visual an interactive bells and whistles that
+  modern websites can provide". ECharts covers time series, maps, heatmaps, Sankey diagrams, and
+  calendars with one well-maintained library; Svelte compiles to small code and escapes text by
+  default. Committing the bundle keeps the Rust build hermetic and lets reviewers see exactly what
+  ships.
+
+## D-023 — Listener internals: tokio, rustls, and hard limits
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `driveby-listen` uses `tokio` (async I/O on one or a few threads), `rustls` with the
+  `ring` crypto provider for TLS termination, and hard limits on everything an attacker controls:
+  connections in total and per source, accept rate per source, bytes kept per connection, total
+  buffered bytes, idle and total time per connection, and the queue to the record writer. When a
+  limit is hit it closes, drops, and counts; it never blocks or grows (spec 06 §5).
+- Why: An async listener handles thousands of slow or idle connections cheaply. `rustls` is a
+  memory-safe TLS implementation (no OpenSSL). `ring` cross-compiles to musl targets more simply
+  than `aws-lc-rs`. Limits make denial of service against the sensor a bounded, counted event.
+
+## D-024 — Packet capture: AF_PACKET, a kernel filter, pcapng, no parsing
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: `driveby-capture` opens an `AF_PACKET` socket, attaches a classic BPF filter built by
+  DriveBy's own small filter builder (incoming packets only, excluding administration ports and the
+  box's own outbound traffic), and writes the packets, truncated to a snap length (default 256
+  bytes), to pcapng segment files. It parses nothing; the reporter parses the pcapng files. Its only
+  `unsafe` code is the socket-option calls in one module (spec 07 §2).
+- Why: D-008. Writing pcapng instead of parsing keeps the exposed process minimal, and pcapng opens
+  in Wireshark and `tcpdump`. Building the filter ourselves avoids linking libpcap (a C library)
+  into a privileged process.
+
+## D-025 — All-ports mode: nftables redirect and `SO_ORIGINAL_DST`
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: In `all-ports-and-capture`, an nftables table owned by DriveBy (`inet driveby`) redirects
+  new inbound TCP connections on every port except the configured listening ports and the excluded
+  administration ports to one catch-all port of the listener, which reads each connection's
+  original destination with `SO_ORIGINAL_DST`. `driveby firewall apply|remove|show` manages the
+  table; the listener never touches the firewall (spec 07 §3).
+- Why: A redirect needs no extra privilege in the listener (TPROXY needs `CAP_NET_ADMIN`). Keeping
+  the rule in its own table makes it easy to inspect and remove, and the exclusion list protects
+  the owner's SSH access.
+
+## D-026 — Emulation runs in its own process
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Low-interaction emulators (login prompts that record credentials and first commands,
+  spec 08) live in `driveby-emulate`, a separate program with its own sandbox. A port in `emulate`
+  mode is bound by that program, not by the listener. It is built in a later phase (R-025).
+- Why: Emulation must parse client input, which is exactly the attack surface D-008 keeps out of the
+  listener. A separate process keeps the listener minimal and lets the owner run emulation or not.
+
+## D-027 — Process hardening in depth
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Every sensor: runs as an unprivileged user (`driveby`); binds its ports and opens its
+  socket using only the one capability it needs (`CAP_NET_BIND_SERVICE` for the listener and
+  emulator, `CAP_NET_RAW` for capture), then drops all capabilities; sets `no_new_privs`; restricts
+  its own filesystem access with Landlock to its output folder; installs a seccomp filter that
+  allows only the system calls it uses (no `execve`, no `connect`, no `ptrace`); and is started by a
+  systemd unit with the full sandbox (spec 16 §2, 17 §3). The container image is distroless, runs as
+  non-root, and has a read-only root filesystem.
+- Why: The brief: "let's write the code using all possible protections that make sense." Each layer
+  covers a failure of the others: even an exploited sensor can't run programs, connect out, or read
+  anything but its own output.
+
+## D-028 — Egress control in the reporter
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Every network request the reporter makes goes through one module, `egress`, which
+  accepts only a `SourceUrl` built from the compiled-in source catalog or the owner's configuration,
+  never from traffic data (the type cannot be constructed from a string at run time). HTTPS only,
+  redirects only to allowlisted hosts, a size cap and timeout per source, rate limits, and caching.
+  DNS queries go only to allowlisted zones (for example `origin.asn.cymru.com`) through the
+  configured resolver. Spec 10 §5.
+- Why: The owner: "We definitely do not want to be reaching out to any domains, IP addresses, or
+  other services that the traffic itself may control." Making the rule a type the compiler checks is
+  stronger than a code-review rule.
+
+## D-029 — One TOML configuration file, strictly parsed
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: One file, `/etc/driveby/driveby.toml`, configures every program; each reads only its own
+  sections. Unknown keys are errors. `driveby config check` validates it, and every program refuses
+  to start with an invalid file. API keys may be placed in separate files readable only by the
+  reporter's user (spec 13 §3).
+- Why: One file is easy to understand and back up; strict parsing catches typos that would silently
+  change a security setting.
+
+## D-030 — Classification: the project's rule pack plus open datasets
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Classification combines the project's own **rule pack** (`rules/*.yaml`, MIT, versioned,
+  compiled into the reporter and overridable by files in the data folder) with downloaded open
+  datasets: uap-core and crawler user-agent lists, published crawler and cloud IP ranges, known
+  research-scanner ranges, CISA's Known Exploited Vulnerabilities catalog, Nuclei templates (to map
+  requested paths to CVEs), and JA4 and HASSH fingerprint lists (spec 11 §6).
+- Why: The brief asks to use "all known free open-source internet traffic characterization
+  patterns". No single source covers protocols, bots, exploits, and fingerprints; a small,
+  reviewable rule format of our own ties them together and covers what they miss.
+
+## D-031 — Suricata as an optional offline analyzer
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: If the owner installs Suricata, the reporter can run it offline (`suricata -r`) over the
+  captured pcapng and over pcap files rebuilt from the listener's records, with the ET Open rule
+  set, and add its alerts to the summaries. It is optional and comes later (R-028). Suricata and ET
+  Open are GPL and are never bundled (D-006).
+- Why: ET Open has tens of thousands of maintained attack signatures; re-implementing its rule
+  language would be a project of its own. Running it as a separate program keeps DriveBy MIT and
+  the dependency optional.
+
+## D-032 — Scheduling: a systemd timer runs `driveby run`
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: A systemd timer (or the container's scheduler loop) runs `driveby run` shortly after
+  each segment closes (by default every 5 minutes, 20 seconds after the boundary). `driveby run`
+  takes a lock and does, in order: seal, summarize, roll up, report, publish, prune. Feeds update
+  on their own timer (daily). A run that finds the previous one still holding the lock exits
+  quietly (spec 13 §2).
+- Why: The brief's "background process that runs at regular intervals". One idempotent command is
+  easy to run by hand, from a timer, or in a container.
+
+## D-033 — Supply-chain and repository protection
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: As in tmdu: every GitHub Action pinned to a commit SHA, read-only workflow tokens,
+  `cargo deny` (licenses, advisories, bans, sources), Dependabot (Cargo, npm, Actions, Docker),
+  CodeQL advanced setup (Rust, JavaScript/TypeScript, Actions, Python), OpenSSF Scorecard,
+  ClusterFuzzLite, secret scanning with push protection, private vulnerability reporting, protected
+  `main` and release tags, build-provenance attestations, and an SBOM per release. npm dependencies
+  install with `npm ci --ignore-scripts` from a lockfile (spec 17 §5).
+- Why: The brief asks for every protection that makes sense; a honeypot's own supply chain is an
+  attractive target.
+
+## D-034 — Development process
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: The process of spec 04, taken from tmdu: spec discipline, session branches, one pull
+  request per session, merge commits only, the commit gate, and pushes and merges only through the
+  background `ci-shipper` agent, guarded by a hook that recognizes the marker `DRIVEBY_CI_AGENT=1`.
+- Why: The owner asked for tmdu's patterns and practices.
+
+## D-035 — Developer tasks in `cargo xtask`
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Developer tasks are subcommands of an `xtask` crate: `gate` (the commit gate), `ui`
+  (rebuild the report UI bundle), `fixtures` (regenerate test traffic and golden reports), `fuzz`,
+  `dist` (release archives and `.deb` packages), `demo` (a sample report from synthetic traffic),
+  and `load` (the load generator for the measurements of spec 19 §3).
+- Why: As in tmdu: tasks in Rust run the same everywhere and need no Makefile or shell scripts.
+
+## D-036 — Test strategy
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Unit and property tests; a fuzz target for every parser of outside data (records,
+  pcapng, HTTP, TLS, SSH, feeds, configuration); integration tests that run the real sensors on
+  local ports and attack them with a hostile-traffic corpus; golden summaries and reports
+  (snapshot tests); a report-safety test that opens every report built from the hostile corpus in a
+  headless browser and fails on any script execution, dialog, network request, or CSP violation;
+  and limit tests that prove the sensors stay within their memory and descriptor budgets under
+  flood (spec 18).
+- Why: Hostile input is DriveBy's whole diet, so tests must feed it hostile input.
+
+## D-037 — Release artifacts and versioning
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Each release builds static musl binaries for x86_64 and aarch64, `.deb` packages for
+  amd64 and arm64 (with the systemd units and the `driveby` user), tarballs with the same files, a
+  multi-architecture OCI image on GitHub Container Registry, `SHA256SUMS`, build-provenance
+  attestations, and an SBOM. Versions follow SemVer; `0.x` releases are betas, as in tmdu. The
+  record schema has its own version (spec 09 §2).
+- Why: Static binaries need no runtime (N-6); `.deb` covers Debian, Ubuntu, and Raspberry Pi OS; the
+  image covers containers.
+
+## D-038 — Bootstrap: the first commit goes directly to `main`
+- Date: 2026-12-18
+- Status: Accepted
+- Decision: The first commit (this spec, the repository files, and the assistant's project setup) is
+  made directly on `main` before the repository has any content on GitHub, and is pushed when R-001
+  publishes it. Every later change follows the pull-request process in spec 04.
+- Why: A repository needs a first commit on its default branch before branch protection and pull
+  requests can exist (as tmdu's D-034).
+
+## D-039 — Traffic data is never interpreted as code or markup
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Traffic data is data everywhere: never put in a shell command, a file path, a format
+  string, a regular expression, SQL, HTML, or a terminal without escaping. The reporter's terminal
+  output strips control characters and bidirectional overrides; the report UI writes it as text,
+  never as HTML; file names come only from times and fixed words; URLs from traffic are shown
+  defanged (`hxxp://`, `example[.]com`) and never as links (spec 17 §4).
+- Why: Honeypot traffic routinely contains escape sequences, script tags, shell commands, and
+  log-injection payloads aimed at whoever reads the logs.
+
+## D-040 — Time: UTC on disk, a chosen time zone in reports
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Every timestamp on disk is UTC in microseconds since the Unix epoch; folder and file
+  names use UTC. Reports display a configured IANA time zone (default UTC), and calendar periods
+  (days, weeks, months) align to that zone, with daylight-saving days handled as 23 or 25 hours.
+  The `jiff` crate does time-zone arithmetic.
+- Why: UTC storage never repeats or skips an hour; readers think in their own zone.
+
+## D-041 — The report's narrative is built from templates
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The plain-language "tale" at the top of each report is generated by deterministic
+  templates from the summary's numbers ("In the 24 hours since…, 4,213 connections arrived from
+  1,032 addresses in 71 countries. Most came from research scanners…"). No language model and no
+  network call is involved. An optional AI-written narrative is an idea for later (R-034).
+- Why: Deterministic text is testable, reproducible, and private, and it can't be steered by
+  traffic content (prompt injection).
+
+## D-042 — Default ports and banners
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The configuration that `driveby init` writes listens on TCP 21, 23, 25, 80, 443, 445,
+  1433, 2323, 3306, 3389, 5432, 5900, 6379, 8080, 8443, and 9200, and UDP 123, 161, 1900, 5060, and
+  11211, all in `banner` mode with the presets of spec 06 §4. Port 22 is left out unless the owner
+  has moved the real SSH server elsewhere (`driveby init` asks).
+- Why: These are the most-probed services on the internet and cover web, remote access, databases,
+  IoT, and amplification probes. Leaving 22 out protects the owner's own access.
+
+## D-043 — The viewer is Caddy, not DriveBy code
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The optional on-box viewer is Caddy (Apache-2.0), installed by the owner, with a
+  configuration DriveBy provides (`deploy/caddy/Caddyfile`): read-only file serving of the reports
+  folder on its own port, HTTPS, basic authentication, and security headers (including the CSP of
+  spec 12 §6 as a header). DriveBy ships no web server of its own (spec 12 §8).
+- Why: The owner chose "Separate viewer on the box". A mature, memory-safe server is safer than new
+  code, and keeping it outside DriveBy keeps the sensors' promise (D-008).
+
+## D-044 — Node.js pinned, for building the report UI only
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: Building the report UI needs Node.js 24 LTS (pinned in `ui/.node-version` and checked by
+  `cargo xtask ui`) and npm with a committed lockfile. Node.js is a development tool only: nothing in
+  a DriveBy installation runs it. On the owner's machine it is installed in the owner's account (not
+  system-wide), like Rust (R-002).
+- Why: Vite and the TypeScript compiler run on Node.js. Because the built bundle is committed
+  (D-022), only people changing the UI need it.
+
+## D-045 — Initial dependency set
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The dependencies listed in spec 05 §6: for the sensors, `serde`, `serde_json`, `toml`,
+  `base64`, `tokio`, `rustls` (with `ring`), `rustix`, `landlock`, `seccompiler`, and `rand`; the
+  reporter adds `clap`, `jiff`, `zstd`, `maxminddb`, `ipnet`, `regex`, `aho-corasick`, `ureq`,
+  `sha2`, `pcap-parser`, `etherparse`, and `rcgen`. A YAML parser, a prefix-trie crate, and a DNS
+  client are chosen later, each with a decision. Tests use `proptest` and `insta`.
+- Why: Each is widely used, maintained, and permissively licensed (spec 15 §2). The sensors' list is
+  kept short on purpose: every crate there is part of the attack surface. Deliberately absent:
+  OpenSSL, libpcap, web frameworks, database engines.
+
+## D-046 — Two users: sensors write raw data only
+- Date: 2026-12-18
+- Status: Proposed
+- Decision: The sensors run as `driveby-sensor`, the reporter as `driveby`. `raw/` is owned by
+  `driveby-sensor` with group `driveby` and mode `2770`; everything else in the data folder, the
+  API key files, and the reports belong to `driveby`, which the sensors can't read or write. The TLS
+  private key is readable only by `driveby-sensor` (spec 05 §2).
+- Why: If a sensor were ever compromised, it could neither read the owner's API keys nor alter
+  summaries and reports; it could only write raw records, which the reporter already treats as
+  hostile and whose sealed copies are hashed.

@@ -1,0 +1,114 @@
+# 17 — Security
+
+Decisions: D-008 (sensors only record), D-010 (never answer UDP), D-023 (limits), D-024 (capture
+parses nothing), D-027 (hardening), D-028 (egress), D-033 (supply chain), D-039 (traffic data is
+never interpreted).
+
+DriveBy invites attacks by design. Its security goal: **no input from the network can run code in,
+take control of, exhaust, or escape from any DriveBy process, and nothing an attacker sends can
+harm the person reading the results.**
+
+## 1. Threat model
+**Adversaries:** everyone on the internet (or the LAN): automated scanners and botnets sending
+exploits for every known vulnerability, attackers who recognize a honeypot and target it
+specifically, and anyone able to spoof source addresses.
+
+| Attack surface | Threat | Defense |
+|----------------|--------|---------|
+| Sensor sockets | memory-corruption RCE; logic bugs; resource exhaustion (connection floods, slowloris, huge payloads, many sources) | Rust without `unsafe` in the listener; no protocol parsing in sensors (D-008); `rustls` for TLS; a limit on everything (spec 06 §5); sandbox (§3) |
+| Packet capture | malformed packets; packet floods | nothing in the capture process parses packets (D-024); rate cap; kernel filter; sandbox |
+| The sensor as a weapon | reflection and amplification (spoofed UDP); being used as a proxy or relay; banner used against third parties | UDP never answered (D-010); responses are fixed bytes; the sensors cannot `connect` (seccomp) |
+| Raw data → reporter | malicious bytes aimed at the parsers (in records, pcapng, or planted by a compromised sensor) | parsers in `driveby-parse`: bounded, panic-free, fuzzed (spec 11 §2); the reporter has no listening sockets and its own sandbox; sealed files hashed (spec 09 §5) |
+| Reporter → network | being steered into contacting attacker infrastructure (DNS, URLs, Host headers), SSRF-like abuse, revealing the sensor | egress allowlist enforced by type (D-028); no PTR (Q1) |
+| Feeds | a compromised or malformed feed (huge files, parser attacks, poisoned data) | HTTPS, size caps, format and sanity checks, checksums where published, last good version kept (spec 10 §2) |
+| Reports → reader | XSS, HTML injection, CSS injection, tracking pixels, malicious links, terminal escape injection in `dump` | text-only rendering, embedded-JSON escaping, strict CSP, no remote loads, defanged URLs, control-character escaping (spec 12 §6, D-039) |
+| System logs | log injection through traffic content | sensors never log traffic data (spec 06 §7) |
+| Rule pack and configuration | ReDoS, path traversal, unsafe settings | linear-time regex; paths only from fixed patterns; strict config validation (D-029) |
+| Supply chain | compromised crate, npm package, Action, or build | §5 |
+| The operator | legal and privacy exposure | §6 |
+
+What DriveBy does **not** do, so there is nothing to attack: the sensors serve no content, run no
+programs, open no outbound connections, and never act on what they receive. The reporter never
+fetches, resolves, or connects to anything named in traffic. Nothing in DriveBy executes, evaluates,
+or renders traffic data.
+
+## 2. Robustness rules
+- Every resource an attacker can grow has a fixed limit, and reaching it is counted, not fatal
+  (spec 06 §5, 07 §2). Memory use of each sensor is bounded by its configuration, and a test proves
+  it under flood (spec 18 §5).
+- No recursion over input; every loop over input is bounded by the input's length and a fixed
+  maximum; arithmetic on input-derived values is checked or saturating.
+- No `unwrap`, `expect`, or slice indexing on input-derived data (clippy denies them in `parse`,
+  `record`, `listen`, `capture`).
+- A panic in a sensor aborts the process (`panic = "abort"`); systemd restarts it. A panic is a bug,
+  never a defense. The reporter catches nothing either: a failing segment is skipped and reported,
+  and the run continues with the next.
+- Time is taken from the system clock only; nothing in traffic sets a time used for storage.
+
+## 3. Process hardening (D-027)
+**Start-up sequence of every sensor** (`driveby-harden`, in this order; each step's failure is fatal
+unless noted):
+1. Read and validate the configuration; open the TLS key (listener).
+2. Bind every socket (listener: ports; capture: the packet socket; emulator: its ports).
+3. Drop all capabilities (effective, permitted, inheritable, ambient, and the bounding set) and
+   switch to `driveby-sensor` if started as root (containers without systemd).
+4. Set `PR_SET_NO_NEW_PRIVS`, `PR_SET_DUMPABLE=0`, and resource limits (`RLIMIT_NOFILE`,
+   `RLIMIT_CORE=0`, `RLIMIT_NPROC`, `RLIMIT_FSIZE` at the maximum segment size).
+5. Apply **Landlock**: from here on the process can open files only under `raw/<sensor>/` (create,
+   append, rename); everything else it needs (the TLS key, the configuration) was opened in step 1.
+   (Logged and continued without, on kernels before 5.13.)
+6. Apply **seccomp** (`seccompiler`, compiled allowlist per program, default action `KILL_PROCESS`):
+   the listener may `accept4`, `read`/`recvfrom`/`recvmsg`, `write`/`sendto`/`sendmsg`, `close`,
+   `shutdown`, `epoll_*`, `getsockopt` (`SO_ORIGINAL_DST`), `setsockopt` (timeouts, buffer sizes),
+   file `openat` (create and append), `rename`, `fsync`, `mkdir`, `fstat`, `clock_gettime`,
+   `futex`, `mmap`/`munmap`/`madvise`/`brk` (no `PROT_EXEC`), `exit_group`, and the few others its
+   runtime needs (found by tests that run every code path under the filter). **Not** allowed:
+   `execve`, `execveat`, `fork`/`clone` of processes (threads only), `connect`, `bind`, `listen`,
+   `socket`, `ptrace`, `mount`, `bpf`, `io_uring_*`, `keyctl`, `memfd_create`, `userfaultfd`, `kexec`.
+7. Start reading the network.
+
+**`unsafe` code** is denied in every crate (`unsafe_code = "deny"`), with exactly two exceptions,
+each a module named `sys.rs` whose every `unsafe` block has a `// SAFETY:` comment: `crates/harden`
+(system calls not wrapped by `rustix` or `landlock`) and `crates/capture` (packet socket options).
+`crates/listen` uses `#![forbid(unsafe_code)]`; `SO_ORIGINAL_DST` is read through `harden::sys`.
+
+**The reporter** runs under the systemd sandbox of spec 16 §2 (no capabilities, no listening sockets,
+network only as configured) and `no_new_privs`. It starts external programs in exactly four places,
+always without a shell and with fixed arguments: `nft` (firewall, run by root via `driveby firewall`),
+`rsync`/`ssh` and `git` (publish), and `suricata` (optional). No traffic data is ever an argument.
+
+## 4. Handling traffic data (D-039)
+- **Terminals:** one sanitizer for everything `driveby` prints (spec 13 §2).
+- **HTML:** spec 12 §6.
+- **Files:** names are built from times and fixed words only (spec 09 §3).
+- **Programs:** never an argument to an external program (§3).
+- **Patterns:** traffic data is never compiled into a regex or used as a format string.
+- **URLs and names:** defanged in every output; never followed (spec 10 §5).
+- **Credentials** collected from attackers are displayed only in reports and `dump`, never logged.
+
+## 5. Supply chain (D-033)
+- Pinned Rust toolchain; `Cargo.lock` and `ui/package-lock.json` committed; `--locked` builds;
+  `cargo deny` (advisories, licenses, bans, sources: crates.io only); `npm ci --ignore-scripts`; the
+  UI bundle committed and verified by CI (D-022).
+- GitHub: Actions pinned to SHAs, read-only tokens, Dependabot for every ecosystem, CodeQL, OpenSSF
+  Scorecard, secret scanning with push protection, protected `main` and tags, build-provenance
+  attestations, SBOMs (spec 04, 16).
+- Few dependencies, especially in the sensors (spec 05 §6): every one is a decision.
+- The container image has no shell or package manager, only the static binaries and CA certificates.
+
+## 6. Responsible operation
+The README and `driveby init` say this plainly:
+- **Use a dedicated machine** (or VM) for an internet-facing sensor, with nothing valuable on it.
+- **Banners imitate real servers** (spec 06 §4) so scanners proceed. They advertise software that
+  isn't there, which harms no one; the owner can make them generic.
+- **DriveBy never hacks back** and has no feature to do so.
+- **Law and privacy:** source addresses can be personal data in some jurisdictions (for example the
+  GDPR). Recording traffic sent to your own machine is generally lawful, but publishing it may not
+  be. The owner decides what to publish (Q4), and the default redacts the sensor's own address.
+  Running a honeypot on a network you don't own or administer needs that network's permission.
+- **Credentials** in reports are attackers' guesses, but may include real leaked passwords; treat
+  reports with credentials as confidential.
+
+## 7. Reporting vulnerabilities
+Privately, through GitHub's private vulnerability reporting (`SECURITY.md`). Fixes go into the next
+release; only the latest release is supported.

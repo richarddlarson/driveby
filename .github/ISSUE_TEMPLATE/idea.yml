@@ -1,0 +1,20 @@
+name: Idea
+description: Suggest something DriveBy could record, recognize, or report.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What should DriveBy do, and what problem does it solve for you?
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Data sources or references
+      description: For new classification rules or datasets, a link to the source, its license, and an example (redacted) of the traffic.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered

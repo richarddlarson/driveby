@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in DriveBy doesn't work, records the wrong thing, or reports it wrongly.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for the report! For a security problem, please use [private reporting](https://github.com/richarddlarson/driveby/security/advisories/new) instead. **Please don't paste raw captured traffic or your sensor's address here;** describe it, or attach a minimal, redacted example."
+  - type: input
+    id: version
+    attributes:
+      label: DriveBy version
+      description: The output of `driveby --version`.
+      placeholder: "driveby 0.1.0 (aarch64-linux)"
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - systemd (.deb or tarball)
+        - Container (Docker / Podman)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Architecture
+      options:
+        - x86_64
+        - ARM64 (including Raspberry Pi)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Distribution and kernel
+      placeholder: "Debian 12, kernel 6.1; Raspberry Pi OS Bookworm 64-bit; …"
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - driveby-listen (the listener)
+        - driveby-capture (packet capture)
+        - driveby (reports, feeds, commands)
+        - The report pages in a browser
+        - Packaging or install
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant configuration
+      description: The relevant part of `driveby config show` (secrets are masked).
+      render: toml
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `driveby status`
+      render: text
