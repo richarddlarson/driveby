@@ -225,9 +225,23 @@ chose the names `public` and `local`, and one listing in the network section):
 - the network section lists the forwards with their arrivals; published copies leave the local
   ports out.
 
-**Next:** Phase 3 (release), starting with R-020 (fuzzing in CI).
+Then GitHub turned off Actions for the owner's account ("Actions has been disabled for this
+user", 2026-12-19, about 22:30 UTC, with no notice), so PR #19's CI never ran. At the owner's
+word, PR #19 was merged into `main` with only the local gate (which passed on its last commit),
+and Dependabot's PRs #3 (three Actions) and #4 (TypeScript 6.0.3 to 7.0.2 in `ui/`) were closed
+untested; Dependabot opens them again on its next run. The local gate, run after 00:00 UTC, also
+caught `publish` choosing whether to amend by the last commit's clock date while its test pinned
+the day; it now goes by the day named in the commit's message, which DriveBy writes itself.
+
+**First, when work resumes:** once GitHub turns Actions back on, run a full CI build of `main`
+(both architectures, the static builds, CodeQL) before anything else, since port forwards (D-078)
+reached `main` without one. Then take Dependabot's fresh PRs through CI.
+
+**Next:** Phase 3 (release), starting with R-020 (fuzzing in CI), once Actions is back and GitHub
+Support has said whether continuous fuzzing on a public repository is welcome.
 
 Waiting on the owner:
+- GitHub Support, to turn Actions back on for the account.
 - Caddy was never run here (the viewer's Caddyfile is checked only by a test of its policy), and
   SSH publishing was tested only up to its command line; both want a try on a real host.
 
