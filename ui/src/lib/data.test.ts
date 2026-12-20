@@ -30,7 +30,13 @@ describe('readReportData', () => {
   it('reads the network section, and defaults it for older reports', () => {
     const old = readReportData(page(JSON.stringify(RAW)));
     if (!old.ok) throw new Error(old.error);
-    expect(old.data.network).toEqual({ context: 'internet', classes: [], snat: null, lan: null });
+    expect(old.data.network).toEqual({
+      context: 'internet',
+      classes: [],
+      snat: null,
+      lan: null,
+      forwards: null,
+    });
     const lan = {
       ...RAW,
       network: {
@@ -55,6 +61,13 @@ describe('readReportData', () => {
           vendors: false,
           left_out: false,
         },
+        forwards: {
+          rows: [
+            { protocol: 'tcp', public: '22', local: '922', count: 4 },
+            { protocol: 'tcp', public: 22, local: '922', count: 1 },
+          ],
+          left_out: false,
+        },
       },
     };
     const result = readReportData(page(JSON.stringify(lan)));
@@ -63,6 +76,11 @@ describe('readReportData', () => {
     expect(result.data.network.lan?.hosts[0]?.vendor).toBeNull();
     expect(result.data.network.lan?.chatter[0]?.name).toBeNull();
     expect(result.data.network.classes).toEqual([['private', 3]]);
+    // Ports are text (a range is "10000-10100"): the row with a number is dropped.
+    expect(result.data.network.forwards).toEqual({
+      rows: [{ protocol: 'tcp', public: '22', local: '922', count: 4 }],
+      left_out: false,
+    });
     // A bad row is dropped, as everywhere: one bad row shouldn't hide a report.
     const broken = { ...RAW, network: { context: 'lan', classes: ['private', ['loopback', 2]] } };
     const read = readReportData(page(JSON.stringify(broken)));

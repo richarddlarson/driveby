@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 use driveby_config::Config;
-use driveby_config::file::{Context, Host};
+use driveby_config::file::{Context, Forward, ForwardProtocol, Host};
 use serde::Serialize;
 
 use super::data::{Level, SourceOut, source_out};
@@ -31,6 +31,7 @@ pub struct Network {
     context: Context,
     lan: Option<Lan>,
     hosts: Vec<Host>,
+    forwards: Vec<Forward>,
 }
 
 impl Network {
@@ -40,6 +41,7 @@ impl Network {
             context: config.network.context,
             lan: Lan::from_config(&config.network),
             hosts: config.network.host.clone(),
+            forwards: config.network.forward.clone(),
         }
     }
 
@@ -67,6 +69,26 @@ pub(super) struct NetworkOut {
     snat: Option<SnatOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     lan: Option<LanOut>,
+    /// The router's port forwards and what came through each (D-078).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forwards: Option<ForwardsOut>,
+}
+
+#[derive(Serialize)]
+struct ForwardsOut {
+    rows: Vec<ForwardOut>,
+    /// The published copy leaves the local ports out.
+    left_out: bool,
+}
+
+#[derive(Serialize)]
+struct ForwardOut {
+    /// `tcp`, `udp`, or `tcp+udp`.
+    protocol: String,
+    /// A port or a range (`10000-10100`).
+    public: String,
+    local: String,
+    count: u64,
 }
 
 #[derive(Serialize)]
@@ -284,6 +306,54 @@ fn chatter(summary: &Summary, network: &Network) -> Vec<ChatterOut> {
         .collect()
 }
 
+/// The forwards: each configured one with its arrivals, then any the summary counted that the
+/// configuration no longer lists (it changed since).
+fn forwards(summary: &Summary, network: &Network) -> Vec<ForwardOut> {
+    let mut rows: Vec<ForwardOut> = network
+        .forwards
+        .iter()
+        .map(|f| ForwardOut {
+            protocol: match f.protocol {
+                ForwardProtocol::Tcp => "tcp",
+                ForwardProtocol::Udp => "udp",
+                ForwardProtocol::Both => "tcp+udp",
+            }
+            .to_owned(),
+            public: f.public.to_string(),
+            local: f.local.to_string(),
+            count: 0,
+        })
+        .collect();
+    for (key, row) in self::rows(summary, "forward") {
+        let mut parts = key.split(' ');
+        let (Some(transport), Some(public), Some(local)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let (Ok(public_port), Ok(local_port)) = (public.parse::<u16>(), local.parse::<u16>())
+        else {
+            continue;
+        };
+        let udp = transport == "udp";
+        let configured = network
+            .forwards
+            .iter()
+            .position(|f| f.public_of(udp, local_port) == Some(public_port));
+        if let Some(out) = configured.and_then(|i| rows.get_mut(i)) {
+            out.count += row.count;
+        } else if rows.len() < MAX_ROWS {
+            rows.push(ForwardOut {
+                protocol: transport.to_owned(),
+                public: public.to_owned(),
+                local: local.to_owned(),
+                count: row.count,
+            });
+        }
+    }
+    rows
+}
+
 /// The section's data, and the notes it puts at the top of the report.
 pub(super) fn build(
     summary: &Summary,
@@ -360,12 +430,24 @@ pub(super) fn build(
             left_out,
         }
     });
+    // The forwards' local ports are the sensor's own business: the published copy leaves them
+    // out, and with them the table (its public ports are in the port tables).
+    let forwards = (!network.forwards.is_empty() || summary.dimensions.contains_key("forward"))
+        .then(|| ForwardsOut {
+            rows: if r.is_some() {
+                Vec::new()
+            } else {
+                forwards(summary, network)
+            },
+            left_out: r.is_some(),
+        });
     (
         NetworkOut {
             context: context_name(network.context),
             classes,
             snat,
             lan,
+            forwards,
         },
         notes,
     )
@@ -388,7 +470,10 @@ mod tests {
     fn summary(config: &Config, arrivals: &[(&str, u16)], frames: &[Vec<u8>]) -> Summary {
         let meta = super::super::meta("t", T0, T0 + 3_600_000_000);
         let lan = Lan::from_config(&config.network).map(std::sync::Arc::new);
-        let mut builder = Builder::new(meta, 60_000_000).with_lan(lan);
+        let forwards = crate::lan::Forwards::from_config(&config.network).map(std::sync::Arc::new);
+        let mut builder = Builder::new(meta, 60_000_000)
+            .with_lan(lan)
+            .with_forwards(forwards);
         for (i, (src, port)) in arrivals.iter().enumerate() {
             let at = T0 + i as u64 * 1_000_000;
             builder.add(&conn(u8::try_from(i % 250).unwrap(), src, *port, at, b""));
@@ -492,5 +577,95 @@ mod tests {
         for table in ["lan_host", "lan_mac", "lan_chatter"] {
             assert!(r.drops_table(table));
         }
+    }
+
+    #[test]
+    fn forwarded_ports_are_counted_at_their_public_port() {
+        let config = config(
+            "[network]\ncontext = \"lan\"\n\
+             [[network.forward]]\npublic = 22\nlocal = 922\n\
+             [[network.forward]]\npublic = 80\nlocal = 980\n\
+             [[network.forward]]\npublic = \"5000-5001\"\nlocal = \"6000-6001\"\nprotocol = \"both\"\n",
+        );
+        let network = Network::from_config(&config);
+        let arrivals = [
+            ("203.0.113.5", 922),
+            ("203.0.113.6", 922),
+            ("203.0.113.5", 6001),
+            // A LAN host reaches the local port itself.
+            ("192.168.1.5", 922),
+        ];
+        let mut s = summary(&config, &arrivals, &[]);
+        let ports = &s.dimensions["port"];
+        assert_eq!(ports.get("tcp/22").map(|r| r.count), Some(2));
+        assert_eq!(ports.get("tcp/5001").map(|r| r.count), Some(1));
+        assert_eq!(ports.get("tcp/922").map(|r| r.count), Some(1));
+        let (out, _) = build(&s, &network, &level(), None);
+        let f = out.forwards.unwrap();
+        let rows: Vec<(&str, &str, &str, u64)> = f
+            .rows
+            .iter()
+            .map(|r| {
+                (
+                    r.protocol.as_str(),
+                    r.public.as_str(),
+                    r.local.as_str(),
+                    r.count,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("tcp", "22", "922", 2),
+                ("tcp", "80", "980", 0),
+                ("tcp+udp", "5000-5001", "6000-6001", 1),
+            ]
+        );
+        // A forward the configuration no longer lists is still shown.
+        s.dimensions
+            .get_mut("forward")
+            .unwrap()
+            .add("udp 53 953", T0, 10, 1);
+        let (out, _) = build(&s, &network, &level(), None);
+        let last = out.forwards.unwrap().rows.pop().unwrap();
+        assert_eq!(
+            (last.protocol.as_str(), last.public.as_str(), last.count),
+            ("udp", "53", 1)
+        );
+        // The published copy leaves the local ports out.
+        let publish = driveby_config::file::PublishConfig::default();
+        let r = Redaction::new(&publish, &[], &s.samples);
+        let f = build(&s, &network, &level(), Some(&r)).0.forwards.unwrap();
+        assert!(f.left_out && f.rows.is_empty());
+    }
+
+    #[test]
+    fn the_parsers_judge_a_forwarded_port_by_its_public_port() {
+        use crate::summary::tests::conn;
+        let config = config(
+            "[network]\ncontext = \"forwarded\"\n\
+             [[network.forward]]\npublic = 22\nlocal = 922\n\
+             [[network.forward]]\npublic = 80\nlocal = 980\n",
+        );
+        let forwards = crate::lan::Forwards::from_config(&config.network).map(std::sync::Arc::new);
+        let meta = super::super::meta("t", T0, T0 + 3_600_000_000);
+        let mut builder = Builder::new(meta, 60_000_000).with_forwards(forwards);
+        builder.add(&conn(1, "203.0.113.5", 922, T0, b"SSH-2.0-Go\r\n"));
+        builder.add(&conn(2, "203.0.113.5", 980, T0, b"SSH-2.0-Go\r\n"));
+        let s = builder.finish(T0);
+        let unexpected: Vec<&String> = s.dimensions["unexpected"]
+            .sorted()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(unexpected, ["tcp/80 ssh"], "SSH on 922 is SSH on 22");
+        let sample = s
+            .samples
+            .values()
+            .flatten()
+            .find(|x| x.public == Some(22))
+            .unwrap();
+        assert!(matches!(&sample.event, driveby_record::Event::Conn(c) if c.dport == 922));
     }
 }

@@ -94,6 +94,8 @@ pub struct Context {
     rules: std::cell::OnceCell<Arc<Pack>>,
     /// LAN context (R-019).
     lan: Option<Arc<crate::lan::Lan>>,
+    /// The router's port forwards (D-078).
+    forwards: Option<Arc<crate::lan::Forwards>>,
 }
 
 impl Context {
@@ -123,6 +125,7 @@ impl Context {
             tables: std::cell::OnceCell::new(),
             rules: std::cell::OnceCell::new(),
             lan: crate::lan::Lan::from_config(&config.network).map(Arc::new),
+            forwards: crate::lan::Forwards::from_config(&config.network).map(Arc::new),
         })
     }
 
@@ -482,7 +485,8 @@ fn summarize(
     meta.length = Some(segment.length().label().to_owned());
     let mut builder = Builder::new(meta, MINUTE)
         .with_rules(ctx.rules(run))
-        .with_lan(ctx.lan.clone());
+        .with_lan(ctx.lan.clone())
+        .with_forwards(ctx.forwards.clone());
     if let Some(tables) = ctx.tables(run) {
         builder = builder.with_tables(tables);
     }

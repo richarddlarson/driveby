@@ -6,7 +6,7 @@
 
 use std::net::IpAddr;
 
-use driveby_config::file::{Context, NetworkConfig};
+use driveby_config::file::{Context, Forward, NetworkConfig};
 use driveby_config::units::IpRange;
 use driveby_parse::packet::Transport;
 
@@ -44,6 +44,48 @@ impl Lan {
         let address = address.to_canonical();
         self.ranges.iter().any(|r| r.contains(address))
     }
+}
+
+/// The router's port forwards as the reporter applies them (D-078): an arrival at a forwarded local
+/// port is counted at the public port it was sent to. In LAN context only arrivals from outside the
+/// LAN are, since a LAN host reaches the local port directly.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Forwards {
+    table: Vec<Forward>,
+    lan: Option<Lan>,
+}
+
+impl Forwards {
+    /// The forwards of `[[network.forward]]`, if there are any.
+    pub fn from_config(network: &NetworkConfig) -> Option<Forwards> {
+        (!network.forward.is_empty()).then(|| Forwards {
+            table: network.forward.clone(),
+            lan: Lan::from_config(network),
+        })
+    }
+
+    /// The public port an arrival from `src` at `local` was sent to, if it came through a forward.
+    pub fn public(&self, udp: bool, src: IpAddr, local: u16) -> Option<u16> {
+        if self.lan.as_ref().is_some_and(|l| l.internal(src)) {
+            return None;
+        }
+        driveby_config::file::public_port(&self.table, udp, local)
+    }
+}
+
+/// The destination port of an arrival as the internet addressed it: the public port when it came
+/// through one of `forwards`, else the local one (behind the catch-all, the original one).
+pub fn port_of(forwards: Option<&Forwards>, event: &driveby_record::Event) -> Option<u16> {
+    let (udp, src, local) = match event {
+        driveby_record::Event::Conn(c) => (false, c.src, c.orig_dport.unwrap_or(c.dport)),
+        driveby_record::Event::Dgram(d) => (true, d.src, d.dport),
+        _ => return None,
+    };
+    Some(
+        forwards
+            .and_then(|f| f.public(udp, src, local))
+            .unwrap_or(local),
+    )
 }
 
 /// The class of a source address that can't come from the internet as itself, or `None` for an

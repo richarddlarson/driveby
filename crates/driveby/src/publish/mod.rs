@@ -283,13 +283,14 @@ fn git(publish: &PublishConfig, clone: &Path, today: &str) -> Result<String, Str
     git_in(&["config", "remote.origin.url", &g.remote])?;
     std::fs::write(clone.join(".nojekyll"), b"").map_err(|e| format!(".nojekyll: {e}"))?;
     git_in(&["add", "--all"])?;
-    let head = git_in(&["log", "-1", "--format=%H %cs"]).ok();
+    // The last commit's message names its day (not its clock time, which a test can't pin).
+    let head = git_in(&["log", "-1", "--format=%H %s"]).ok();
     let head = head.as_deref().map(str::trim).filter(|h| !h.is_empty());
     let changed = git_in(&["diff", "--cached", "--quiet"]).is_err() || head.is_none();
     let message = format!("DriveBy reports, {today}");
     let done = if !changed {
         "unchanged"
-    } else if head.is_some_and(|h| h.ends_with(today)) {
+    } else if head.is_some_and(|h| h.ends_with(&message)) {
         git_in(&[
             "commit",
             "--quiet",

@@ -251,6 +251,9 @@ pub struct Sample {
     pub source: IpAddr,
     /// Whether its payload was cut to [`SAMPLE_BYTES`].
     pub cut: bool,
+    /// The public port it was sent to, when it came through a router's forward (D-078).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public: Option<u16>,
     /// The record.
     pub event: Event,
 }
@@ -470,6 +473,7 @@ pub struct Builder {
     rules: Arc<Pack>,
     families: HashMap<String, Option<Family>>,
     lan: Option<Arc<crate::lan::Lan>>,
+    forwards: Option<Arc<crate::lan::Forwards>>,
 }
 
 impl Builder {
@@ -509,6 +513,7 @@ impl Builder {
             rules: Arc::new(Pack::default()),
             families: HashMap::new(),
             lan: None,
+            forwards: None,
         }
     }
 
@@ -540,6 +545,36 @@ impl Builder {
     pub fn with_lan(mut self, lan: Option<Arc<crate::lan::Lan>>) -> Builder {
         self.lan = lan;
         self
+    }
+
+    /// The router's port forwards (D-078): arrivals through one are counted at the public port,
+    /// and by forward.
+    #[must_use]
+    pub fn with_forwards(mut self, forwards: Option<Arc<crate::lan::Forwards>>) -> Builder {
+        self.forwards = forwards;
+        self
+    }
+
+    /// The public port of an arrival from `src` at `local`, counting the forward it came through.
+    fn forwarded(
+        &mut self,
+        udp: bool,
+        src: IpAddr,
+        local: u16,
+        at: Micros,
+        len: u64,
+    ) -> Option<u16> {
+        let public = self.forwards.as_ref()?.public(udp, src, local)?;
+        let transport = if udp { "udp" } else { "tcp" };
+        let source = sketch::address_hash(src);
+        self.dimension(
+            "forward",
+            &format!("{transport} {public} {local}"),
+            at,
+            len,
+            source,
+        );
+        Some(public)
     }
 
     pub fn with_tables(mut self, tables: Arc<Tables>) -> Builder {
@@ -855,7 +890,13 @@ impl Builder {
                 self.dimension("scanner_tell", tell, at, 0, source);
             }
         }
-        let key = (src, tcp.sport, tcp.dport);
+        // A scan through a router's forward is a scan of the public port (D-078).
+        let dport = self
+            .forwards
+            .as_ref()
+            .and_then(|f| f.public(false, src, tcp.dport))
+            .unwrap_or(tcp.dport);
+        let key = (src, tcp.sport, dport);
         let syn = tcp.syn && !tcp.ack;
         if let Some(flow) = self.flows.get_mut(&key) {
             if syn {
@@ -877,7 +918,14 @@ impl Builder {
         }
     }
 
-    fn sample(&mut self, rank: u64, source: IpAddr, event: &Event, keys: &[String]) {
+    fn sample(
+        &mut self,
+        rank: u64,
+        source: IpAddr,
+        event: &Event,
+        keys: &[String],
+        public: Option<u16>,
+    ) {
         let mut event = event.clone();
         let mut cut = false;
         let payload = match &mut event {
@@ -895,6 +943,7 @@ impl Builder {
             rank,
             source: source.to_canonical(),
             cut,
+            public,
             event,
         };
         for key in keys {
@@ -914,21 +963,26 @@ impl Builder {
         match event {
             Event::Conn(c) => {
                 self.summary.totals.connections += 1;
-                let port = format!("tcp/{}", c.orig_dport.unwrap_or(c.dport));
+                let local = c.orig_dport.unwrap_or(c.dport);
+                let public = self.forwarded(false, c.src, local, at, c.rx_len);
+                let dport = public.unwrap_or(local);
+                let port = format!("tcp/{dport}");
                 self.traffic(c.src, &port, "tcp", at, &c.rx.0, c.rx_len);
                 let source = sketch::address_hash(c.src);
                 if let Some(sni) = c.tls.as_ref().and_then(|t| t.sni.as_deref()) {
                     self.dimension("sni", sni, at, c.rx_len, source);
                 }
-                let keys = self.analysis(analyze::conn(c), c.src, &c.rx.0, at, c.rx_len);
+                let keys = self.analysis(analyze::conn_to(c, dport), c.src, &c.rx.0, at, c.rx_len);
                 let r = rank(&[&c.id.0]);
-                self.sample(r, c.src, event, &keys);
+                self.sample(r, c.src, event, &keys, public);
             }
             Event::Dgram(d) => {
                 self.summary.totals.datagrams += 1;
-                let port = format!("udp/{}", d.dport);
+                let public = self.forwarded(true, d.src, d.dport, at, d.len);
+                let dport = public.unwrap_or(d.dport);
+                let port = format!("udp/{dport}");
                 self.traffic(d.src, &port, "udp", at, &d.data.0, d.len);
-                let keys = self.analysis(analyze::dgram(d), d.src, &d.data.0, at, d.len);
+                let keys = self.analysis(analyze::dgram_to(d, dport), d.src, &d.data.0, at, d.len);
                 let src = d.src.to_canonical().to_string();
                 let r = rank(&[
                     &d.ts.to_be_bytes(),
@@ -936,7 +990,7 @@ impl Builder {
                     src.as_bytes(),
                     &d.sport.to_be_bytes(),
                 ]);
-                self.sample(r, d.src, event, &keys);
+                self.sample(r, d.src, event, &keys, public);
             }
             Event::Sensor(s) => match s.kind {
                 driveby_record::event::SensorKind::Start => self.summary.health.starts += 1,

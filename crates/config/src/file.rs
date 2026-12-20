@@ -9,7 +9,7 @@ use driveby_record::SegmentLength;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::presets::PresetConfig;
-use crate::units::{DiskAmount, Duration, IpRange, Keep, Size};
+use crate::units::{DiskAmount, Duration, IpRange, Keep, PortSpan, Size};
 
 /// The whole file. Every section may be left out, which means its defaults.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -121,6 +121,66 @@ pub struct NetworkConfig {
     pub lan_ranges: Option<Vec<IpRange>>,
     /// Known hosts.
     pub host: Vec<Host>,
+    /// The router's port forwards (D-078).
+    pub forward: Vec<Forward>,
+}
+
+impl NetworkConfig {
+    /// The public port that the router forwards to `local`, if any (D-078).
+    pub fn public_port(&self, udp: bool, local: u16) -> Option<u16> {
+        public_port(&self.forward, udp, local)
+    }
+}
+
+/// The public port that one of `forwards` maps to `local`, if any (D-078).
+pub fn public_port(forwards: &[Forward], udp: bool, local: u16) -> Option<u16> {
+    forwards.iter().find_map(|f| f.public_of(udp, local))
+}
+
+/// `[[network.forward]]`: a port forward on the router in front of the sensor (D-078). Traffic to
+/// the router's `public` port arrives at this machine's `local` port.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forward {
+    /// The port or ports the internet sees on the router.
+    pub public: PortSpan,
+    /// The port or ports on this machine (as many as `public`, mapped in order).
+    pub local: PortSpan,
+    /// Which transport the forward is for.
+    #[serde(default)]
+    pub protocol: ForwardProtocol,
+}
+
+impl Forward {
+    /// Whether the forward is for `udp` (or TCP).
+    pub fn carries(&self, udp: bool) -> bool {
+        match self.protocol {
+            ForwardProtocol::Tcp => !udp,
+            ForwardProtocol::Udp => udp,
+            ForwardProtocol::Both => true,
+        }
+    }
+
+    /// The public port this forward maps to `local`, if it carries it.
+    pub fn public_of(&self, udp: bool, local: u16) -> Option<u16> {
+        if !self.carries(udp) || !self.local.contains(local) {
+            return None;
+        }
+        self.public.first.checked_add(local - self.local.first)
+    }
+}
+
+/// `[[network.forward]] protocol`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForwardProtocol {
+    /// TCP only.
+    #[default]
+    Tcp,
+    /// UDP only.
+    Udp,
+    /// Both.
+    Both,
 }
 
 /// `[storage]`.
